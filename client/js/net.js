@@ -40,6 +40,42 @@
     }
 
     /**
+     * Wandelt eine beliebige Server-Angabe in eine WebSocket-URL um.
+     * Erlaubt sind:
+     *   ""                        → gleiche Adresse wie die Seite (Standard)
+     *   "192.168.1.42:3000"       → ws://192.168.1.42:3000/ws
+     *   "mein-server.de"          → ws(s)://mein-server.de/ws
+     *   "wss://spiel.example/ws"  → unverändert
+     *   "https://spiel.example"   → wss://spiel.example/ws
+     *
+     * Das braucht man, wenn der Client auf einer anderen Website liegt als der
+     * Spielserver (z. B. GitHub Pages + eigener Node-Server).
+     */
+    static resolveUrl(raw) {
+      const value = String(raw == null ? '' : raw).trim();
+      if (value === '') return Net.defaultUrl();
+
+      let url = value;
+      if (/^https?:\/\//i.test(url)) {
+        url = url.replace(/^http/i, 'ws');
+      } else if (!/^wss?:\/\//i.test(url)) {
+        // Nur Host oder host:port → Protokoll der Seite übernehmen, damit
+        // eine HTTPS-Seite keine unsichere Verbindung aufbaut.
+        const proto = root.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        url = `${proto}//${url}`;
+      }
+
+      // Pfad ergänzen, wenn nur die Wurzel angegeben wurde.
+      try {
+        const parsed = new URL(url);
+        if (!parsed.pathname || parsed.pathname === '/') parsed.pathname = '/ws';
+        return parsed.toString().replace(/\/$/, '');
+      } catch {
+        return Net.defaultUrl();
+      }
+    }
+
+    /**
      * Verbindung öffnen.
      * @param {string} url ws://…/ws
      * @param {object} joinPayload { name }

@@ -113,6 +113,15 @@
         <input id="playerName" type="text" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Dein Name">
       </div>
 
+      <div class="menu-row">
+        <label for="serverAddr">Server-Adresse <span class="label-hint">optional</span></label>
+        <input id="serverAddr" type="text" autocomplete="off" spellcheck="false" placeholder="leer = gleiche Adresse wie diese Seite">
+        <p class="field-hint">
+          Nur nötig, wenn diese Seite woanders gehostet wird als der Spielserver – z. B. auf GitHub Pages
+          mit einem Node-Server unter <code>wss://mein-server.onrender.com</code>.
+        </p>
+      </div>
+
       <button id="joinBtn" class="primary-btn">SERVER BEITRETEN</button>
       <div id="menuStatus" class="menu-status"></div>
 

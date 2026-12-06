@@ -13,6 +13,7 @@
 
   const canvas = document.getElementById('scene');
   const nameInput = document.getElementById('playerName');
+  const serverInput = document.getElementById('serverAddr');
   const joinBtn = document.getElementById('joinBtn');
 
   // ---------------------------------------------------------------------------
@@ -53,22 +54,35 @@
 
   const game = new window.ClientGame({ canvas, renderer, hud, audio, input, net });
 
-  /** Startet eine Verbindung mit dem eingegebenen Namen. */
+  /** Startet eine Verbindung mit dem eingegebenen Namen und Server. */
   let pendingName = '';
 
   function connect() {
     const name = (nameInput.value || '').trim().slice(0, CONFIG.PLAYER.maxNameLength);
     pendingName = name || 'Spieler';
+
+    // Server-Adresse: Feld > ?server=… > gleiche Adresse wie diese Seite.
+    const typed = (serverInput.value || '').trim();
+    const query = new URLSearchParams(window.location.search).get('server');
+    const url = Net.resolveUrl(typed || query || '');
+
     try {
       localStorage.setItem('doom-arena-name', pendingName);
+      if (typed) localStorage.setItem('doom-arena-server', typed);
+      else localStorage.removeItem('doom-arena-server');
     } catch {
       /* localStorage kann blockiert sein – kein Problem */
     }
 
-    hud.setMenuStatus('Verbinde mit Server …');
+    const isCrossOrigin = url !== Net.defaultUrl();
+    hud.setMenuStatus(`Verbinde mit ${url} …`);
     hud.hideError();
     joinBtn.disabled = true;
-    net.connect(Net.defaultUrl(), { name: pendingName });
+    net.connect(url, { name: pendingName });
+    if (isCrossOrigin) {
+      // Hilfreicher Hinweis, wenn die Seite woanders liegt als der Server.
+      console.info('[doom-arena] Verbinde mit externem Server:', url);
+    }
   }
 
   /** Nachrichten, die den Verbindungsaufbau betreffen, hier abfangen. */
@@ -166,14 +180,29 @@
   // Grundeinstellungen
   // ---------------------------------------------------------------------------
 
-  // Name merken
+  // Name und Server-Adresse merken
   try {
     const saved = localStorage.getItem('doom-arena-name');
     if (saved) nameInput.value = saved;
     else nameInput.value = `Spieler${Math.floor(Math.random() * 900 + 100)}`;
+
+    // Server aus ?server=… oder vom letzten Besuch vorbelegen – wichtig, wenn
+    // diese Seite woanders liegt als der Spielserver (z. B. GitHub Pages).
+    const queryServer = new URLSearchParams(window.location.search).get('server');
+    const savedServer = localStorage.getItem('doom-arena-server');
+    if (queryServer) serverInput.value = queryServer;
+    else if (savedServer) serverInput.value = savedServer;
   } catch {
     nameInput.value = 'Spieler';
   }
+
+  // Eingabetaste im Server-Feld startet ebenfalls den Beitritt
+  serverInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      connect();
+    }
+  });
 
   // Touch-Geräte: Touch-UI sofort zeigen und Renderauflösung reduzieren
   hud.setTouchVisible(input.touchMode);

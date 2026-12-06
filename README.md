@@ -17,6 +17,7 @@ Kein Build-Schritt, kein Bundler, keine externen Assets: HTML5-Canvas + JavaScri
 - [Gameplay & Karte](#gameplay--karte)
 - [Wie der Netcode funktioniert](#wie-der-netcode-funktioniert)
 - [Projektstruktur](#projektstruktur)
+- [Auf einer anderen Website hosten (`html/`)](#auf-einer-anderen-website-hosten-html)
 - [Tests](#tests)
 - [Anpassen](#anpassen)
 - [Probleme & Lösungen](#probleme--lösungen)
@@ -87,6 +88,8 @@ HOST=0.0.0.0 npm start       # alle Netzwerkschnittstellen (Standard)
 
 > **Wichtig:** Die Seite muss über den Server geöffnet werden. `client/index.html` direkt per
 > Doppelklick zu öffnen funktioniert nicht, weil dann kein WebSocket-Server erreichbar ist.
+> Wer den Client auf einer anderen Website hosten will, nutzt die fertige Datei in
+> [`html/`](#auf-einer-anderen-website-hosten-html) und trägt dort die Server-Adresse ein.
 
 **Im Internet spielen:** Server starten und den Port (Standard 3000) im Router weiterleiten bzw. den
 Server hinter einen Reverse-Proxy mit WebSocket-Unterstützung stellen. Für HTTPS-Seiten muss der
@@ -259,11 +262,52 @@ doom-arena/
 │   ├── game.test.js      Simulation: Bewegung, Wände, Waffen, Treffer, Respawn, Kisten
 │   └── integration.test.js  HTTP + WebSocket + Kill/Respawn über die echte Leitung
 ├── tools/e2e.js          Browser-End-to-End-Test (Puppeteer) + Screenshots
+├── tools/build-standalone.js  Baut html/index.html (eine eigenständige Datei)
+├── html/                 Fertige, eigenständige HTML-Version zum Hochladen
+│   ├── index.html        (generiert – nicht direkt bearbeiten)
+│   └── README.md         Kurzanleitung für diese Datei
 ├── docs/                 Screenshots für die README
 ├── package.json
 ├── LICENSE               MIT
 └── .gitignore
 ```
+
+---
+
+## Auf einer anderen Website hosten (`html/`)
+
+Wenn das Spiel nicht über den eigenen Node-Server, sondern über eine andere Website
+(GitHub Pages, Netlify, Vercel, Schulhomepage, eigener Webspace …) erreichbar sein soll,
+gibt es dafür eine **fertige, eigenständige HTML-Datei**: `html/index.html` – eine einzige Datei,
+kein Build, keine externen Assets (≈ 140 kB).
+
+```bash
+npm run build:standalone      # erzeugt html/index.html neu aus dem Quellcode
+```
+
+**Wichtig:** Diese Datei enthält nur den Client. Der Spielserver muss weiterhin irgendwo laufen
+(`npm start` auf einem Rechner mit öffentlicher Adresse oder bei einem Node-Hosting-Dienst).
+Seine Adresse trägt man im Spiel ein:
+
+1. Seite öffnen und im Feld **Server-Adresse** eintragen, z. B. `wss://mein-server.onrender.com`
+   – oder direkt in der URL: `…/index.html?server=wss://mein-server.onrender.com`.
+   Die Angabe wird im Browser gespeichert; `host:port` und `https://…` werden automatisch
+   in die richtige WebSocket-Adresse umgewandelt.
+2. Namen eintragen → **SERVER BEITRETEN**.
+
+**HTTPS-Regel:** Wird die Seite über HTTPS ausgeliefert, muss der Spielserver ebenfalls TLS
+sprechen (`wss://`). Ein `ws://`-Server wird von Browsern als Mixed Content blockiert.
+Für lokal getestete Setups ohne TLS einfach beide Seiten über `http://` benutzen.
+
+### GitHub Pages in drei Schritten
+
+1. Repository auf GitHub → **Settings → Pages**
+2. *Source:* „Deploy from a branch" → Branch `main`, Ordner **`/html`** → **Save**
+3. Nach ein bis zwei Minuten ist das Spiel unter
+   `https://DEIN-NAME.github.io/doom-arena/` erreichbar
+   (mit voreingestelltem Server z. B. `…/doom-arena/?server=wss://mein-server.onrender.com`).
+
+Netlify/Vercel genauso: Ordner `html` als „Publish directory" angeben, kein Build-Kommando nötig.
 
 ---
 
