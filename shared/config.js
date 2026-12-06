@@ -1,0 +1,64 @@
+/**
+ * shared/config.js
+ * -----------------------------------------------------------------------------
+ * Zentrale Spielkonstanten. Wird sowohl vom Node-Server (require) als auch im
+ * Browser (globales Objekt ARENA) benutzt, damit Physik, Timings und Limits auf
+ * beiden Seiten garantiert identisch sind.
+ */
+(function (root) {
+  'use strict';
+
+  const CONFIG = {
+    // Muss bei Server und Client übereinstimmen, sonst wird die Verbindung
+    // mit einem klaren Fehler abgelehnt (verhindert stille Desync-Bugs).
+    PROTOCOL_VERSION: 3,
+
+    // --- Netzwerk -----------------------------------------------------------
+    MAX_PLAYERS: 12,
+    TICK_HZ: 60, // Simulationstakt des Servers
+    SNAPSHOT_HZ: 20, // Wie oft der Server den Weltzustand verschickt
+    INPUT_HZ: 60, // Wie oft der Client seine Eingaben schickt (max.)
+    INTERPOLATION_DELAY_MS: 110, // Render-Verzögerung für fremde Spieler
+    MAX_REWIND_MS: 260, // Obergrenze für Lag-Kompensation
+    HEARTBEAT_MS: 2000, // WebSocket-Ping-Intervall (tote Clients erkennen)
+    MAX_MESSAGE_BYTES: 4096, // Schutz gegen übergroße Client-Nachrichten
+    MAX_INPUT_RATE: 120, // Nachrichten/Sekunde pro Client, sonst Kick
+
+    // --- Spieler-Physik (Einheiten = 1 Map-Zelle) ---------------------------
+    PLAYER: {
+      radius: 0.33,
+      walkSpeed: 3.2, // Zellen pro Sekunde
+      sprintSpeed: 4.3,
+      acceleration: 26, // Annäherung an Zielgeschwindigkeit
+      friction: 14,
+      maxHealth: 100,
+      maxPitch: 0.38, // nur Optik, Treffer werden horizontal geprüft
+      maxNameLength: 14,
+    },
+
+    RESPAWN_DELAY_MS: 3000,
+    SPAWN_PROTECTION_MS: 700, // kurze Unverwundbarkeit nach dem Respawn
+
+    // --- Rendering ----------------------------------------------------------
+    FOV_DEG: 78,
+    RENDER_COLUMNS: 480, // Raycasting-Auflösung (wird hochskaliert)
+    MAX_VIEW_DISTANCE: 26,
+
+    // --- Munitionskisten ----------------------------------------------------
+    CRATE_RESPAWN_MS: 12000,
+    CRATE_PICKUP_RADIUS: 0.75,
+
+    // Spielerfarben (Index = Beitrittsreihenfolge) für Figuren + HUD
+    COLORS: [
+      '#ff5a4d', '#4dd2ff', '#9dff4d', '#ffd24d',
+      '#c46bff', '#4dffb0', '#ff8a4d', '#7d8cff',
+      '#ff4da6', '#4dfff0', '#ffe14d', '#a0a0a0',
+    ],
+  };
+
+  if (typeof module !== 'undefined' && module.exports) {
+    module.exports = CONFIG;
+  } else {
+    (root.ARENA = root.ARENA || {}).CONFIG = CONFIG;
+  }
+})(typeof self !== 'undefined' ? self : this);

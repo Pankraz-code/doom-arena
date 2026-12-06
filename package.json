@@ -1,0 +1,27 @@
+{
+  "name": "doom-arena",
+  "version": "1.0.0",
+  "description": "Browserbasierter Multiplayer-3D-Shooter (Raycasting) im Doom-Stil mit serverautoritativem WebSocket-Multiplayer, drei Waffen und Touch-Steuerung.",
+  "main": "server/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "node server/index.js",
+    "test": "node --test tests/"
+  },
+  "keywords": [
+    "shooter",
+    "multiplayer",
+    "raycasting",
+    "websocket",
+    "deathmatch",
+    "browser-game"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "license": "MIT"
+}

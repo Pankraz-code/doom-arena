@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<meta name="description" content="Doom Arena – browserbasierter Multiplayer-3D-Shooter mit Raycasting, drei Waffen und Touch-Steuerung.">
+<title>Doom Arena – Multiplayer Deathmatch</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div id="game">
+  <!-- 3D-Ansicht -->
+  <canvas id="scene" width="960" height="540"></canvas>
+
+  <!-- ================= HUD ================= -->
+  <div id="hud" class="hud hidden" aria-hidden="true">
+
+    <div class="hud-top-left">
+      <div class="panel scoreboard">
+        <div class="panel-title">
+          <span>DEATHMATCH</span>
+          <span id="playerCount">0/12</span>
+        </div>
+        <ol id="scoreList"></ol>
+      </div>
+    </div>
+
+    <div class="hud-top-right">
+      <div class="ping-badge"><span id="pingValue">–</span> ms</div>
+      <div id="killfeed" class="killfeed"></div>
+    </div>
+
+    <div class="hud-bottom-left">
+      <div class="vitals">
+        <div class="vitals-row">
+          <span class="vitals-label">HP</span>
+          <span id="hpValue" class="hp-value">100</span>
+        </div>
+        <div class="bar"><i id="hpBar"></i></div>
+        <div id="statusChips" class="chips"></div>
+      </div>
+    </div>
+
+    <div class="hud-bottom-right">
+      <div class="weapon-block">
+        <div class="weapon-name" id="weaponName">Pistole</div>
+        <div class="ammo-line">
+          <span id="ammoMag" class="ammo-mag">14</span>
+          <span class="ammo-sep">/</span>
+          <span id="ammoReserve" class="ammo-reserve">∞</span>
+        </div>
+      </div>
+      <div class="weapon-slots" id="weaponSlots">
+        <button class="slot" data-weapon="0" title="Pistole (1)" aria-label="Pistole">
+          <span class="slot-key">1</span><span class="wicon" data-icon="0"></span>
+        </button>
+        <button class="slot" data-weapon="1" title="Sturmgewehr (2)" aria-label="Sturmgewehr">
+          <span class="slot-key">2</span><span class="wicon" data-icon="1"></span>
+        </button>
+        <button class="slot" data-weapon="2" title="Schrotflinte (3)" aria-label="Schrotflinte">
+          <span class="slot-key">3</span><span class="wicon" data-icon="2"></span>
+        </button>
+      </div>
+    </div>
+
+    <div id="crosshair" class="crosshair"></div>
+    <div id="hitmarker" class="hitmarker"></div>
+    <div id="damageFlash" class="damage-flash"></div>
+    <div id="toastArea" class="toast-area"></div>
+
+    <div id="respawnOverlay" class="respawn-overlay hidden">
+      <div class="respawn-title">ERLEDIGT</div>
+      <div class="respawn-sub">Respawn in <span id="respawnCount">3.0</span> s</div>
+      <div class="respawn-hint" id="respawnKiller"></div>
+    </div>
+
+    <div class="hud-controls">
+      <button id="btnMute" class="ghost-btn" title="Ton an/aus">🔊</button>
+      <button id="btnTouchToggle" class="ghost-btn" title="Touch-Steuerung umschalten">📱</button>
+    </div>
+  </div>
+
+  <!-- ================= Touch-Steuerung ================= -->
+  <div id="touchLayer" class="touch-layer hidden" aria-hidden="true">
+    <div id="lookZone" class="look-zone"></div>
+
+    <div id="stickZone" class="stick-zone">
+      <div class="stick-base"><div class="stick-knob" id="stickKnob"></div></div>
+    </div>
+
+    <div class="touch-actions">
+      <button id="btnReload" class="touch-btn small" aria-label="Nachladen">R</button>
+      <div class="touch-weapons">
+        <button class="touch-btn wbtn" data-weapon="0"><span class="wicon" data-icon="0"></span></button>
+        <button class="touch-btn wbtn" data-weapon="1"><span class="wicon" data-icon="1"></span></button>
+        <button class="touch-btn wbtn" data-weapon="2"><span class="wicon" data-icon="2"></span></button>
+      </div>
+      <button id="btnFire" class="touch-btn fire" aria-label="Feuern">FEUER</button>
+    </div>
+  </div>
+
+  <!-- ================= Menü ================= -->
+  <div id="menu" class="overlay">
+    <div class="menu-card">
+      <h1 class="logo">DOOM<span>ARENA</span></h1>
+      <p class="tagline">Browser-Multiplayer-Deathmatch · Raycasting-3D · drei Waffen</p>
+
+      <div class="menu-row">
+        <label for="playerName">Spielername</label>
+        <input id="playerName" type="text" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Dein Name">
+      </div>
+
+      <button id="joinBtn" class="primary-btn">SERVER BEITRETEN</button>
+      <div id="menuStatus" class="menu-status"></div>
+
+      <div class="controls-grid">
+        <div>
+          <h3>Desktop</h3>
+          <ul>
+            <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> laufen</li>
+            <li><kbd>←</kbd><kbd>→</kbd> umsehen</li>
+            <li><kbd>Enter</kbd> schießen</li>
+            <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Waffe wechseln</li>
+            <li><kbd>R</kbd> nachladen · <kbd>Shift</kbd> sprinten</li>
+            <li>Maus (Klick) zusätzlich umsehen</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Touch</h3>
+          <ul>
+            <li>Joystick links: laufen</li>
+            <li>Rechts wischen: umsehen</li>
+            <li>Feuer-Button: schießen</li>
+            <li>Buttons 1/2/3: Waffe wechseln</li>
+            <li>R: nachladen</li>
+            <li class="muted">Touch-UI erscheint automatisch ohne Tastatur</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="menu-footer">
+        <span>Server-Start: <code>npm install</code> · <code>npm start</code></span>
+        <button id="btnTouchToggleMenu" class="ghost-btn small-text">Touch-UI umschalten</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= Status / Fehler ================= -->
+  <div id="statusBanner" class="status-banner hidden"></div>
+
+  <div id="errorOverlay" class="overlay hidden">
+    <div class="menu-card small">
+      <h2 id="errorTitle">Verbindung verloren</h2>
+      <p id="errorText">Die Verbindung zum Server wurde unterbrochen.</p>
+      <button id="retryBtn" class="primary-btn">ERNEUT VERSUCHEN</button>
+      <button id="backToMenuBtn" class="ghost-btn">Zurück zum Menü</button>
+    </div>
+  </div>
+</div>
+
+<!-- Geteilte Module: identisch auf Server und Client -->
+<script src="shared/config.js"></script>
+<script src="shared/weapons.js"></script>
+<script src="shared/map.js"></script>
+<script src="shared/movement.js"></script>
+
+<!-- Client-Module -->
+<script src="js/textures.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/input.js"></script>
+<script src="js/renderer.js"></script>
+<script src="js/hud.js"></script>
+<script src="js/net.js"></script>
+<script src="js/game.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>

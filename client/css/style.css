@@ -1,0 +1,1048 @@
+/* =============================================================================
+   Doom Arena – HUD & Layout
+   Alles ist auf Vollbild ausgelegt und funktioniert mit Tastatur wie mit Touch.
+   ========================================================================== */
+
+:root {
+  --accent: #ff8a3d;
+  --accent-soft: rgba(255, 138, 61, 0.18);
+  --hp: #5bd66a;
+  --hp-mid: #e8c14a;
+  --hp-low: #ff4b3a;
+  --panel: rgba(8, 11, 16, 0.62);
+  --panel-strong: rgba(8, 11, 16, 0.86);
+  --border: rgba(255, 255, 255, 0.12);
+  --text: #e8eef6;
+  --muted: #8d9aab;
+  --font: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+  --mono: "JetBrains Mono", "Consolas", ui-monospace, monospace;
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  overflow: hidden;
+  background: #05070a;
+  color: var(--text);
+  font-family: var(--font);
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: none;
+}
+
+#game {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+#scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  background: #05070a;
+  cursor: crosshair;
+}
+
+.hidden {
+  display: none !important;
+}
+
+/* ============================= HUD ======================================= */
+
+.hud {
+  position: absolute;
+  inset: 0;
+  /* über der Touch-Ebene, damit die kleinen HUD-Buttons antippbar bleiben */
+  z-index: 40;
+  pointer-events: none;
+  font-size: 14px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+}
+
+.hud-top-left {
+  position: absolute;
+  top: calc(10px + var(--safe-top));
+  left: calc(10px + var(--safe-left));
+}
+
+.hud-top-right {
+  position: absolute;
+  top: calc(10px + var(--safe-top));
+  right: calc(10px + var(--safe-right));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: 46vw;
+}
+
+.hud-bottom-left {
+  position: absolute;
+  left: calc(14px + var(--safe-left));
+  bottom: calc(14px + var(--safe-bottom));
+}
+
+.hud-bottom-right {
+  position: absolute;
+  right: calc(14px + var(--safe-right));
+  bottom: calc(12px + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.panel-title {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  color: var(--muted);
+  margin-bottom: 6px;
+  text-transform: uppercase;
+}
+
+.scoreboard {
+  min-width: 176px;
+}
+
+#scoreList {
+  list-style: none;
+  max-height: 42vh;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+#scoreList li {
+  display: grid;
+  grid-template-columns: 18px 1fr auto;
+  gap: 6px;
+  align-items: center;
+  font-size: 12px;
+  padding: 2px 3px;
+  border-radius: 4px;
+  color: #cbd6e4;
+}
+
+#scoreList li .rank {
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+#scoreList li .pname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#scoreList li .pscore {
+  font-family: var(--mono);
+  font-weight: 700;
+  color: #fff;
+}
+
+#scoreList li.me {
+  background: var(--accent-soft);
+  box-shadow: inset 0 0 0 1px rgba(255, 138, 61, 0.4);
+}
+
+#scoreList li.dead .pname {
+  opacity: 0.45;
+}
+
+.ping-badge {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* ---------------------------- Killfeed ----------------------------------- */
+
+.killfeed {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: flex-end;
+}
+
+.killfeed .entry {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 5px;
+  padding: 3px 8px;
+  font-size: 12px;
+  animation: feedIn 0.22s ease-out;
+  transition: opacity 0.4s ease;
+}
+
+.killfeed .entry .kw {
+  color: var(--muted);
+  font-size: 11px;
+  margin: 0 5px;
+}
+
+.killfeed .entry.fade {
+  opacity: 0;
+}
+
+@keyframes feedIn {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* ---------------------------- Lebensanzeige ------------------------------ */
+
+.vitals {
+  min-width: 150px;
+}
+
+.vitals-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.vitals-label {
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--muted);
+}
+
+.hp-value {
+  font-family: var(--mono);
+  font-size: 30px;
+  font-weight: 700;
+  line-height: 1;
+  color: #fff;
+}
+
+.bar {
+  margin-top: 5px;
+  width: 150px;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.bar > i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--hp);
+  transition: width 0.16s linear, background-color 0.2s linear;
+}
+
+.chips {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: var(--muted);
+  min-height: 12px;
+}
+
+.chips span {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 1px 6px;
+}
+
+.chips span.warn {
+  color: #ffd166;
+  border-color: rgba(255, 209, 102, 0.5);
+}
+
+/* ---------------------------- Waffe / Munition --------------------------- */
+
+.weapon-block {
+  text-align: right;
+}
+
+.weapon-name {
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.ammo-line {
+  font-family: var(--mono);
+  line-height: 1;
+}
+
+.ammo-mag {
+  font-size: 34px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.ammo-sep {
+  font-size: 20px;
+  color: var(--muted);
+  margin: 0 2px;
+}
+
+.ammo-reserve {
+  font-size: 17px;
+  color: var(--muted);
+}
+
+.weapon-slots {
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.slot {
+  position: relative;
+  width: 54px;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, transform 0.1s;
+}
+
+.slot:hover {
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.slot.active {
+  border-color: var(--accent);
+  background: rgba(255, 138, 61, 0.16);
+  color: #fff;
+  transform: translateY(-2px);
+}
+
+.slot.empty {
+  opacity: 0.42;
+}
+
+.slot-key {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+}
+
+.wicon svg {
+  width: 30px;
+  height: 18px;
+  display: block;
+  fill: currentColor;
+}
+
+/* ---------------------------- Fadenkreuz --------------------------------- */
+
+.crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  pointer-events: none;
+}
+
+.crosshair::before,
+.crosshair::after {
+  content: "";
+  position: absolute;
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.9);
+}
+
+.crosshair::before {
+  left: 50%;
+  top: 0;
+  width: 2px;
+  height: 100%;
+  margin-left: -1px;
+}
+
+.crosshair::after {
+  top: 50%;
+  left: 0;
+  height: 2px;
+  width: 100%;
+  margin-top: -1px;
+}
+
+.crosshair.hit::before,
+.crosshair.hit::after {
+  background: #ff5252;
+}
+
+.hitmarker {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  opacity: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(45deg, transparent 45%, #fff 45%, #fff 55%, transparent 55%),
+    linear-gradient(-45deg, transparent 45%, #fff 45%, #fff 55%, transparent 55%);
+  filter: drop-shadow(0 0 4px rgba(255, 90, 60, 0.9));
+}
+
+.hitmarker.show {
+  animation: hitPop 0.28s ease-out;
+}
+
+@keyframes hitPop {
+  0% {
+    opacity: 1;
+    transform: scale(0.6);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+
+.damage-flash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at center, transparent 35%, rgba(190, 20, 20, 0.55) 100%);
+  transition: opacity 0.28s ease-out;
+}
+
+.damage-flash.show {
+  opacity: 1;
+  transition: opacity 0.06s ease-in;
+}
+
+/* ---------------------------- Toasts / Respawn --------------------------- */
+
+.toast-area {
+  position: absolute;
+  left: 50%;
+  bottom: 22%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+
+.toast {
+  background: var(--panel-strong);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 12px;
+  font-size: 12px;
+  animation: toastIn 0.2s ease-out;
+}
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.respawn-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: radial-gradient(circle at center, rgba(120, 10, 10, 0.28), rgba(2, 3, 5, 0.72));
+  pointer-events: none;
+}
+
+.respawn-title {
+  font-size: clamp(28px, 7vw, 54px);
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: #ff5140;
+  text-shadow: 0 0 22px rgba(255, 60, 40, 0.6);
+}
+
+.respawn-sub {
+  font-family: var(--mono);
+  font-size: 15px;
+  color: #d7e2f0;
+}
+
+.respawn-hint {
+  font-size: 12px;
+  color: var(--muted);
+  letter-spacing: 0.1em;
+}
+
+.hud-controls {
+  position: absolute;
+  right: calc(12px + var(--safe-right));
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: auto;
+}
+
+.ghost-btn {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 6px 9px;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.ghost-btn:hover {
+  border-color: var(--accent);
+}
+
+.small-text {
+  font-size: 11px;
+  padding: 5px 8px;
+}
+
+/* ========================== Touch-Steuerung ============================== */
+
+.touch-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  pointer-events: none;
+}
+
+.look-zone {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 58%;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.stick-zone {
+  position: absolute;
+  left: calc(6px + var(--safe-left));
+  bottom: calc(6px + var(--safe-bottom));
+  width: 46%;
+  max-width: 260px;
+  height: 55%;
+  max-height: 300px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.stick-base {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stick-knob {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.85), rgba(255, 138, 61, 0.75));
+  border: 2px solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.45);
+  transition: transform 0.04s linear;
+}
+
+.touch-actions {
+  position: absolute;
+  right: calc(10px + var(--safe-right));
+  bottom: calc(12px + var(--safe-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.touch-weapons {
+  display: flex;
+  gap: 8px;
+}
+
+.touch-btn {
+  pointer-events: auto;
+  touch-action: none;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(12, 16, 22, 0.55);
+  color: #fff;
+  border-radius: 14px;
+  font-family: var(--mono);
+  font-size: 13px;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  user-select: none;
+}
+
+.touch-btn:active,
+.touch-btn.pressed {
+  background: rgba(255, 138, 61, 0.45);
+  border-color: var(--accent);
+  transform: scale(0.96);
+}
+
+.touch-btn.wbtn {
+  width: 52px;
+  height: 46px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #cbd6e4;
+}
+
+.touch-btn.wbtn.active {
+  border-color: var(--accent);
+  background: rgba(255, 138, 61, 0.28);
+  color: #fff;
+}
+
+.touch-btn.wbtn .wicon svg {
+  width: 28px;
+  height: 17px;
+}
+
+.touch-btn.small {
+  width: 52px;
+  height: 40px;
+}
+
+.touch-btn.fire {
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  background: radial-gradient(circle at 40% 35%, rgba(255, 120, 70, 0.55), rgba(150, 30, 20, 0.6));
+  border: 2px solid rgba(255, 160, 110, 0.7);
+}
+
+/* =============================== Menü =================================== */
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background:
+    radial-gradient(circle at 20% 10%, rgba(255, 110, 40, 0.16), transparent 55%),
+    radial-gradient(circle at 80% 90%, rgba(40, 120, 255, 0.14), transparent 55%),
+    rgba(4, 6, 9, 0.92);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  overflow-y: auto;
+}
+
+.menu-card {
+  width: min(760px, 100%);
+  background: rgba(10, 13, 18, 0.86);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: clamp(18px, 4vw, 34px);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+}
+
+.menu-card.small {
+  width: min(420px, 100%);
+  text-align: center;
+}
+
+.logo {
+  margin: 0;
+  font-size: clamp(30px, 7vw, 52px);
+  letter-spacing: 0.06em;
+  font-weight: 900;
+  line-height: 1;
+  color: #fff;
+}
+
+.logo span {
+  color: var(--accent);
+  text-shadow: 0 0 26px rgba(255, 138, 61, 0.55);
+  margin-left: 0.12em;
+}
+
+.tagline {
+  margin: 8px 0 22px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.menu-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.menu-row label {
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+#playerName {
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 11px 13px;
+  color: #fff;
+  font-size: 16px;
+  font-family: var(--font);
+  outline: none;
+}
+
+#playerName:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(255, 138, 61, 0.16);
+}
+
+.primary-btn {
+  width: 100%;
+  margin-top: 6px;
+  padding: 14px 18px;
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.1em;
+  color: #14181e;
+  background: linear-gradient(180deg, #ffb066, var(--accent));
+  border: none;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: filter 0.15s, transform 0.1s;
+}
+
+.primary-btn:hover {
+  filter: brightness(1.08);
+}
+
+.primary-btn:active {
+  transform: scale(0.99);
+}
+
+.primary-btn[disabled] {
+  filter: grayscale(0.7) brightness(0.75);
+  cursor: progress;
+}
+
+.menu-status {
+  min-height: 18px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.controls-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+}
+
+.controls-grid h3 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.controls-grid ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  color: #c3cedb;
+}
+
+.controls-grid li.muted {
+  color: var(--muted);
+  font-style: italic;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 20px;
+  padding: 1px 5px;
+  margin-right: 3px;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.07);
+  font-family: var(--mono);
+  font-size: 11px;
+  text-align: center;
+}
+
+.menu-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.menu-footer code {
+  font-family: var(--mono);
+  background: rgba(255, 255, 255, 0.07);
+  padding: 1px 5px;
+  border-radius: 4px;
+}
+
+/* ============================ Statusbanner ============================== */
+
+.status-banner {
+  position: absolute;
+  top: calc(10px + var(--safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  background: var(--panel-strong);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 7px 16px;
+  font-size: 12px;
+  color: #ffd166;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+  max-width: 90vw;
+  text-align: center;
+}
+
+.status-banner.error {
+  color: #ff8b7a;
+  border-color: rgba(255, 90, 70, 0.45);
+}
+
+/* ============================== Mobil =================================== */
+
+@media (max-width: 720px) {
+  .scoreboard {
+    min-width: 132px;
+    padding: 6px 8px;
+  }
+
+  #scoreList li {
+    font-size: 11px;
+  }
+
+  .hp-value {
+    font-size: 24px;
+  }
+
+  .bar {
+    width: 110px;
+  }
+
+  .ammo-mag {
+    font-size: 26px;
+  }
+
+  .weapon-slots .slot {
+    width: 46px;
+    height: 38px;
+  }
+
+  .wicon svg {
+    width: 26px;
+    height: 16px;
+  }
+
+  .controls-grid {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .hud-controls {
+    top: auto;
+    bottom: 46%;
+    transform: none;
+  }
+
+  /* Auf Touch-Geräten ist die Waffenleiste unten rechts schon in der
+     Touch-Steuerung – das HUD bleibt trotzdem sichtbar (Anzeige). */
+  .hud-bottom-right {
+    bottom: calc(4px + var(--safe-bottom));
+  }
+}
+
+@media (max-height: 520px) {
+  .hud-bottom-left,
+  .hud-bottom-right {
+    bottom: 8px;
+  }
+
+  .respawn-title {
+    font-size: 26px;
+  }
+}
+
+/* Reduzierte Bewegung respektieren */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+
+/* ========================= Touch-Modus: HUD-Layout ======================
+   Auf Smartphones liegen Joystick (unten links) und Action-Buttons (unten
+   rechts) über dem Bildschirm. Deshalb wandert die Munitionsanzeige nach oben
+   in die Mitte, die Lebensanzeige über den Joystick und die Waffenleiste des
+   HUD wird ausgeblendet (die Touch-Leiste übernimmt das). */
+
+.hud.touch-mode .weapon-slots {
+  display: none;
+}
+
+.hud.touch-mode .hud-bottom-left {
+  bottom: calc(164px + var(--safe-bottom));
+  left: calc(16px + var(--safe-left));
+}
+
+.hud.touch-mode .hud-bottom-right {
+  top: calc(6px + var(--safe-top));
+  right: auto;
+  bottom: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  align-items: center;
+  gap: 2px;
+}
+
+.hud.touch-mode .weapon-block {
+  text-align: center;
+}
+
+.hud.touch-mode .weapon-name {
+  font-size: 10px;
+}
+
+.hud.touch-mode .ammo-mag {
+  font-size: 26px;
+}
+
+.hud.touch-mode .ammo-reserve {
+  font-size: 14px;
+}
+
+.hud.touch-mode .hud-controls {
+  top: calc(72px + var(--safe-top));
+  /* Wichtig: bottom zurücksetzen, sonst streckt die Mobile-Regel die Buttons
+     über die ganze Bildschirmhöhe. */
+  bottom: auto;
+  right: auto;
+  left: 50%;
+  transform: translateX(-50%);
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+}
+
+.hud.touch-mode .scoreboard {
+  min-width: 120px;
+  padding: 5px 7px;
+}
+
+.hud.touch-mode #scoreList li {
+  font-size: 10.5px;
+}
+
+.hud.touch-mode .panel {
+  background: rgba(8, 11, 16, 0.5);
+}
+
+.hud.touch-mode .toast-area {
+  bottom: 30%;
+}

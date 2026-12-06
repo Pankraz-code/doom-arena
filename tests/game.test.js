@@ -1,0 +1,400 @@
+'use strict';
+/**
+ * tests/game.test.js
+ * Simuliert die autoritative Spiellogik ohne Netzwerk: Bewegung, Wände,
+ * Waffen, Munition, Treffer, Tod, Respawn und Munitionskisten.
+ *
+ * Die Uhr wird injiziert (`now`), damit Respawn-Zeiten und Feuerraten ohne
+ * echtes Warten getestet werden können.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert');
+
+const CONFIG = require('../shared/config.js');
+const { Game } = require('../server/game.js');
+const { WEAPONS } = require('../shared/weapons.js');
+
+/** Baut ein Spiel mit steuerbarer Uhr und sammelt alle Nachrichten ein. */
+function createHarness() {
+  const clock = { now: 100000 };
+  const sent = []; // {to, msg}
+  const broadcasted = [];
+
+  const game = new Game({
+    now: () => clock.now,
+    send: (to, msg) => sent.push({ to, msg }),
+    broadcast: (msg) => broadcasted.push(msg),
+  });
+
+  return {
+    game,
+    clock,
+    sent,
+    broadcasted,
+    advance(ms) {
+      clock.now += ms;
+    },
+    /** Führt n Ticks mit 1/60 s aus und schiebt die Uhr entsprechend weiter. */
+    ticks(n = 1, dt = 1 / 60) {
+      for (let i = 0; i < n; i++) {
+        clock.now += dt * 1000;
+        game.tick(dt);
+      }
+    },
+    messagesOf(type, playerId) {
+      return sent.filter(
+        (e) => e.msg.t === type && (playerId === undefined || e.to === playerId)
+      );
+    },
+  };
+}
+
+/** Setzt einen Spieler exakt an eine Position (statt zufälligem Spawn). */
+function placePlayer(player, x, z, yaw) {
+  player.x = x;
+  player.z = z;
+  player.yaw = yaw;
+  player.input.yaw = yaw;
+  player.history.length = 0;
+  player.history.push({ t: 0, x, z });
+}
+
+test('Spieler wird mit vollem Leben, Pistole und gültigem Spawn erzeugt', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Testheld');
+
+  assert.ok(p);
+  assert.strictEqual(p.hp, CONFIG.PLAYER.maxHealth);
+  assert.strictEqual(p.weapon, 0);
+  assert.strictEqual(p.alive, true);
+  assert.deepStrictEqual(p.mags, WEAPONS.map((w) => w.magSize));
+  assert.strictEqual(p.reserves[0], Infinity, 'Pistole hat unbegrenzt Munition');
+  assert.strictEqual(h.game.map.circleBlocked(p.x, p.z, CONFIG.PLAYER.radius), false);
+});
+
+test('Server meldet "voll", wenn MAX_PLAYERS erreicht ist', () => {
+  const h = createHarness();
+  for (let i = 0; i < CONFIG.MAX_PLAYERS; i++) {
+    assert.ok(h.game.addPlayer(`P${i}`), `Spieler ${i} konnte nicht beitreten`);
+  }
+  assert.strictEqual(h.game.addPlayer('Zuviel'), null);
+  assert.strictEqual(h.game.playerCount, CONFIG.MAX_PLAYERS);
+});
+
+test('Namen werden bereinigt und begrenzt', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('  Böser\u0000Hacker mit sehr langem Namen  ');
+  assert.strictEqual(p.name.length <= CONFIG.PLAYER.maxNameLength, true);
+  assert.ok(!p.name.includes('\u0000'));
+  assert.strictEqual(h.game.addPlayer('   ').name, 'Spieler');
+});
+
+test('Vorwärtsbewegung verschiebt den Spieler in Blickrichtung', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Läufer');
+  placePlayer(p, 1.5, 1.5, 0); // yaw 0 = +x, Gang nach Osten ist offen
+
+  h.game.handleInput(p, { seq: 1, forward: 1, strafe: 0, yaw: 0 });
+  h.ticks(30); // 0,5 s
+
+  assert.ok(p.x > 2.0, `x sollte gewachsen sein, war ${p.x}`);
+  assert.ok(Math.abs(p.z - 1.5) < 0.05, `z sollte konstant bleiben, war ${p.z}`);
+});
+
+test('Seitwärtsbewegung (Strafe) geht nach rechts zur Blickrichtung', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Strafing');
+  placePlayer(p, 1.5, 1.5, 0); // Blick nach Osten, rechts = +z (Gang ist offen)
+  h.game.handleInput(p, { seq: 1, forward: 0, strafe: 1, yaw: 0 });
+  h.ticks(20);
+  assert.ok(p.z > 1.7, `z sollte gewachsen sein, war ${p.z}`);
+});
+
+test('Wände stoppen die Bewegung (kein Durchlaufen)', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Wandläufer');
+  placePlayer(p, 1.5, 1.5, Math.PI); // Blick nach Westen = in die Kartenwand
+  h.game.handleInput(p, { seq: 1, forward: 1, strafe: 0, yaw: Math.PI });
+  h.ticks(90);
+
+  assert.ok(p.x >= 1 + CONFIG.PLAYER.radius - 0.001, `Spieler steckt in der Wand: x=${p.x}`);
+  assert.ok(p.x <= 1.6, `Spieler ist durch die Wand gelaufen: x=${p.x}`);
+});
+
+test('Sprinten ist schneller als Laufen', () => {
+  const h = createHarness();
+  const slow = h.game.addPlayer('Langsam');
+  const fast = h.game.addPlayer('Schnell');
+  placePlayer(slow, 2.5, 1.5, 0);
+  placePlayer(fast, 2.5, 2.5, 0);
+
+  h.game.handleInput(slow, { seq: 1, forward: 1, strafe: 0, yaw: 0, sprint: false });
+  h.game.handleInput(fast, { seq: 1, forward: 1, strafe: 0, yaw: 0, sprint: true });
+  h.ticks(30);
+
+  assert.ok(fast.x > slow.x, `Sprint (${fast.x}) sollte weiter sein als Laufen (${slow.x})`);
+});
+
+test('Waffenwechsel über Eingabe, ungültige Werte werden abgelehnt', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Wechsler');
+
+  h.game.handleInput(p, { seq: 1, weapon: 2, yaw: 0 });
+  assert.strictEqual(p.weapon, 2);
+  h.game.handleInput(p, { seq: 2, weapon: 99, yaw: 0 });
+  assert.strictEqual(p.weapon, 2, 'ungültiger Waffenindex darf nichts ändern');
+  h.game.handleInput(p, { seq: 3, weapon: -1, yaw: 0 });
+  assert.strictEqual(p.weapon, 2);
+});
+
+test('Feuerrate wird server-seitig begrenzt', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Dauerfeuer');
+  placePlayer(p, 15.5, 1.5, 0);
+
+  h.game.handleInput(p, { seq: 1, fire: true, yaw: 0 });
+  h.game.tick(1 / 60); // Schuss 1
+  h.game.tick(1 / 60); // sofort danach: Cooldown blockt
+  h.game.tick(1 / 60);
+
+  assert.strictEqual(p.mags[0], WEAPONS[0].magSize - 1, 'nur ein Schuss im Cooldown-Fenster');
+});
+
+test('Pistole hat unbegrenzte Munition, Magazin wird nachgeladen', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Pistolero');
+  placePlayer(p, 15.5, 1.5, 0);
+  p.mags[0] = 1;
+
+  h.game.handleInput(p, { seq: 1, fire: true, yaw: 0 });
+  h.game.tick(1 / 60);
+  assert.strictEqual(p.mags[0], 0);
+
+  // Nächster Schussversuch startet automatisch das Nachladen.
+  h.advance(300);
+  h.game.tick(1 / 60);
+  assert.ok(p.reloadUntil > h.clock.now, 'Nachladen sollte laufen');
+
+  // Feuern loslassen, sonst feuert der Server direkt nach dem Nachladen weiter.
+  p.input.fire = false;
+  h.advance(WEAPONS[0].reloadTime * 1000 + 50);
+  h.game.tick(1 / 60);
+  assert.strictEqual(p.mags[0], WEAPONS[0].magSize);
+  assert.strictEqual(p.reserves[0], Infinity);
+});
+
+test('Sturmgewehr verbraucht Vorrat und ist danach leer', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Schießer');
+  placePlayer(p, 15.5, 1.5, 0);
+  p.weapon = 1;
+  p.mags[1] = 1;
+  p.reserves[1] = 10;
+
+  h.game.handleInput(p, { seq: 1, fire: true, yaw: 0, weapon: 1 });
+  h.game.tick(1 / 60);
+  assert.strictEqual(p.mags[1], 0);
+
+  h.game.handleReload(p);
+  p.input.fire = false; // sonst feuert der Server direkt nach dem Nachladen weiter
+  h.advance(WEAPONS[1].reloadTime * 1000 + 50);
+  h.game.tick(1 / 60);
+  assert.strictEqual(p.mags[1], 10, 'Magazin wird aus dem Vorrat gefüllt');
+  assert.strictEqual(p.reserves[1], 0);
+
+  // Ohne Vorrat kein Nachladen mehr.
+  p.mags[1] = 0;
+  h.game.handleReload(p);
+  assert.strictEqual(p.reloadUntil, 0);
+});
+
+test('Treffer: Gegner in der Schusslinie verliert Leben, Schütze bekommt Feedback', () => {
+  const h = createHarness();
+  const shooter = h.game.addPlayer('Schütze');
+  const victim = h.game.addPlayer('Ziel');
+  placePlayer(shooter, 1.5, 1.5, Math.PI / 2); // Blick nach +z
+  placePlayer(victim, 1.5, 4.5, -Math.PI / 2); // 3 Zellen entfernt
+  victim.history = [{ t: 0, x: 1.5, z: 4.5 }];
+
+  h.game.handleInput(shooter, { seq: 1, fire: true, yaw: Math.PI / 2 });
+  h.game.tick(1 / 60);
+
+  assert.ok(victim.hp < CONFIG.PLAYER.maxHealth, `Ziel hatte noch ${victim.hp} HP`);
+  const hits = h.messagesOf('hit', shooter.id);
+  assert.strictEqual(hits.length, 1);
+  assert.strictEqual(hits[0].msg.target, victim.id);
+
+  const damaged = h.messagesOf('damaged', victim.id);
+  assert.strictEqual(damaged.length, 1);
+  assert.ok(damaged[0].msg.dmg > 0);
+});
+
+test('Wände blockieren Schüsse', () => {
+  const h = createHarness();
+  const shooter = h.game.addPlayer('Schütze');
+  const victim = h.game.addPlayer('Hinter der Wand');
+  // Zwischen beiden liegt die Ziegelwand des Raums bei x = 12 (Zeile 9).
+  placePlayer(shooter, 10.5, 9.5, 0);
+  placePlayer(victim, 14.5, 9.5, Math.PI);
+  victim.history = [{ t: 0, x: 14.5, z: 9.5 }];
+
+  h.game.handleInput(shooter, { seq: 1, fire: true, yaw: 0 });
+  h.game.tick(1 / 60);
+
+  assert.strictEqual(victim.hp, CONFIG.PLAYER.maxHealth, 'Schuss darf die Wand nicht durchdringen');
+  assert.strictEqual(h.messagesOf('hit', shooter.id).length, 0);
+});
+
+test('Schrotflinte macht auf kurze Distanz deutlich mehr Schaden als die Pistole', () => {
+  const h = createHarness();
+  const shooter = h.game.addPlayer('Schrot');
+  const victim = h.game.addPlayer('Opfer');
+  placePlayer(shooter, 1.5, 1.5, Math.PI / 2);
+  placePlayer(victim, 1.5, 2.6, -Math.PI / 2); // 1,1 Zellen entfernt
+  victim.history = [{ t: 0, x: 1.5, z: 2.6 }];
+  shooter.weapon = 2;
+
+  h.game.handleInput(shooter, { seq: 1, fire: true, yaw: Math.PI / 2, weapon: 2 });
+  h.game.tick(1 / 60);
+
+  const dmg = CONFIG.PLAYER.maxHealth - victim.hp;
+  assert.ok(dmg > 60, `Schrotflinte sollte auf 1 Zelle > 60 Schaden machen, war ${dmg}`);
+  assert.ok(!victim.alive || dmg <= CONFIG.PLAYER.maxHealth, 'Schaden darf HP-Grenze nicht überschreiten');
+});
+
+test('Tod: Punkt für den Schützen, Respawn nach 3 Sekunden mit voller Ausrüstung', () => {
+  const h = createHarness();
+  const shooter = h.game.addPlayer('Killer');
+  const victim = h.game.addPlayer('Opfer');
+  placePlayer(shooter, 1.5, 1.5, Math.PI / 2);
+  placePlayer(victim, 1.5, 4.5, -Math.PI / 2);
+  victim.history = [{ t: 0, x: 1.5, z: 4.5 }];
+  victim.hp = 5;
+
+  h.game.handleInput(shooter, { seq: 1, fire: true, yaw: Math.PI / 2 });
+  h.game.tick(1 / 60);
+
+  assert.strictEqual(victim.alive, false);
+  assert.strictEqual(victim.deaths, 1);
+  assert.strictEqual(shooter.score, 1);
+  assert.strictEqual(shooter.kills, 1);
+  assert.ok(h.broadcasted.some((m) => m.t === 'kill' && m.victimId === victim.id));
+
+  // Während der Wartezeit kein Respawn.
+  h.advance(CONFIG.RESPAWN_DELAY_MS - 200);
+  h.game.tick(1 / 60);
+  assert.strictEqual(victim.alive, false);
+
+  // Kurz danach schon.
+  h.advance(300);
+  h.game.tick(1 / 60);
+  assert.strictEqual(victim.alive, true);
+  assert.strictEqual(victim.hp, CONFIG.PLAYER.maxHealth);
+  assert.strictEqual(victim.weapon, 0, 'Respawn startet mit der Pistole');
+  assert.strictEqual(h.game.map.circleBlocked(victim.x, victim.z, CONFIG.PLAYER.radius), false);
+  assert.ok(h.messagesOf('respawned', victim.id).length >= 1);
+});
+
+test('Spawn-Schutz verhindert Schaden direkt nach dem Respawn', () => {
+  const h = createHarness();
+  const shooter = h.game.addPlayer('Killer');
+  const victim = h.game.addPlayer('Frisch');
+  placePlayer(shooter, 1.5, 1.5, Math.PI / 2);
+  placePlayer(victim, 1.5, 4.5, -Math.PI / 2);
+  victim.history = [{ t: 0, x: 1.5, z: 4.5 }];
+  victim.spawnProtectedUntil = h.clock.now + 500;
+
+  h.game.handleInput(shooter, { seq: 1, fire: true, yaw: Math.PI / 2 });
+  h.game.tick(1 / 60);
+
+  assert.strictEqual(victim.hp, CONFIG.PLAYER.maxHealth, 'Spawn-Schutz muss Schaden blocken');
+});
+
+test('Munitionskiste füllt den Vorrat und verschwindet für die Respawn-Zeit', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Sammler');
+  const crate = h.game.crates.find((c) => c.type === 'rifle');
+  placePlayer(p, crate.x, crate.z, 0);
+  p.reserves[1] = 0;
+
+  h.game.tick(1 / 60);
+  assert.strictEqual(p.reserves[1], 35, 'Kiste sollte 35 Schuss geben');
+  assert.ok(crate.nextAt > h.clock.now, 'Kiste muss danach auf Cooldown sein');
+  assert.ok(h.messagesOf('pickup', p.id).length === 1);
+
+  const snap = h.game.buildSnapshot(p.id);
+  const crateSnap = snap.crates.find((c) => c.id === crate.id);
+  assert.strictEqual(crateSnap.active, false);
+
+  // Nach der Respawn-Zeit ist sie wieder da.
+  h.advance(CONFIG.CRATE_RESPAWN_MS + 10);
+  assert.strictEqual(h.game.buildSnapshot(p.id).crates.find((c) => c.id === crate.id).active, true);
+});
+
+test('Kiste wird nicht aufgenommen, wenn der Vorrat voll ist', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Voll');
+  const crate = h.game.crates.find((c) => c.type === 'shotgun');
+  placePlayer(p, crate.x, crate.z, 0);
+  p.reserves[2] = WEAPONS[2].reserveMax;
+
+  h.game.tick(1 / 60);
+  assert.strictEqual(p.reserves[2], WEAPONS[2].reserveMax);
+  assert.strictEqual(crate.nextAt, 0, 'Kiste bleibt verfügbar');
+});
+
+test('Lag-Kompensation: positionAt interpoliert den Verlauf', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Geist');
+  placePlayer(p, 1.5, 1.5, 0);
+  p.history = [
+    { t: 1000, x: 1.0, z: 1.0 },
+    { t: 1100, x: 2.0, z: 1.0 },
+    { t: 1200, x: 3.0, z: 1.0 },
+  ];
+
+  const mid = h.game.positionAt(p, 1050);
+  assert.ok(Math.abs(mid.x - 1.5) < 1e-6, `x war ${mid.x}`);
+  assert.ok(Math.abs(h.game.positionAt(p, 900).x - 1.0) < 1e-6, 'vor dem Verlauf → ältester Wert');
+  assert.ok(Math.abs(h.game.positionAt(p, 5000).x - 3.0) < 1e-6, 'nach dem Verlauf → neuester Wert');
+});
+
+test('Snapshot enthält alle Spieler und den eigenen Zustand', () => {
+  const h = createHarness();
+  const a = h.game.addPlayer('A');
+  const b = h.game.addPlayer('B');
+  placePlayer(a, 1.5, 1.5, 0);
+  placePlayer(b, 5.5, 5.5, 0);
+
+  const snap = h.game.buildSnapshot(a.id);
+  assert.strictEqual(snap.t, 'snap');
+  assert.strictEqual(snap.players.length, 2);
+  assert.strictEqual(snap.you.id, a.id);
+  assert.strictEqual(snap.you.mags.length, 3);
+  assert.strictEqual(snap.you.reserves[0], -1, 'unendliche Munition wird als -1 übertragen');
+  assert.strictEqual(snap.crates.length, h.game.crates.length);
+});
+
+test('removePlayer entfernt den Spieler und meldet das Ereignis', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Geher');
+  h.game.removePlayer(p.id);
+  assert.strictEqual(h.game.playerCount, 0);
+  assert.ok(h.broadcasted.some((m) => m.t === 'leave' && m.id === p.id));
+});
+
+test('Manipulierte Eingaben (NaN, Unendlich) werden abgefangen', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Hacker');
+  placePlayer(p, 1.5, 1.5, 0);
+
+  h.game.handleInput(p, { seq: 1, forward: NaN, strafe: Infinity, yaw: NaN, weapon: 'x' });
+  assert.ok(Number.isFinite(p.input.forward));
+  assert.ok(Number.isFinite(p.input.strafe));
+  assert.ok(Number.isFinite(p.yaw));
+
+  h.ticks(10);
+  assert.ok(Number.isFinite(p.x) && Number.isFinite(p.z), 'Position muss endlich bleiben');
+  assert.ok(p.x > 0 && p.x < 32 && p.z > 0 && p.z < 32, 'Spieler bleibt auf der Karte');
+});

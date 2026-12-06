@@ -1,0 +1,21 @@
+# Abhängigkeiten und Build-Artefakte
+node_modules/
+npm-debug.log*
+yarn-error.log*
+
+# Lokale Konfiguration / Geheimnisse
+.env
+.env.local
+
+# Editor & Betriebssystem
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs und temporäre Dateien
+*.log
+*.tmp
+.cache/

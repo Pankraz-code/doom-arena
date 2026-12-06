@@ -1,0 +1,366 @@
+# DOOM ARENA
+
+**Browserbasierter Multiplayer-3D-Shooter im Doom/Battlefield-Stil** – Raycasting-3D, drei Waffen,
+Deathmatch, serverautoritatives WebSocket-Multiplayer und eine vollständige Touch-Steuerung.
+Kein Build-Schritt, kein Bundler, keine externen Assets: HTML5-Canvas + JavaScript, Node.js-Server.
+
+![Desktop-Ansicht](docs/screenshot-desktop.png)
+
+---
+
+## Inhalt
+
+- [Features](#features)
+- [Schnellstart](#schnellstart)
+- [Steuerung](#steuerung)
+- [Waffen](#waffen)
+- [Gameplay & Karte](#gameplay--karte)
+- [Wie der Netcode funktioniert](#wie-der-netcode-funktioniert)
+- [Projektstruktur](#projektstruktur)
+- [Tests](#tests)
+- [Anpassen](#anpassen)
+- [Probleme & Lösungen](#probleme--lösungen)
+- [Auf GitHub veröffentlichen](#auf-github-veröffentlichen)
+- [Lizenz](#lizenz)
+
+---
+
+## Features
+
+**Spiel**
+
+- Deathmatch, jeder gegen jeden, bis zu **12 Spieler**, Punkte für Abschüsse
+- **Respawn nach 3 Sekunden** an einem Spawnpunkt mit maximalem Abstand zu Gegnern
+- **Karte mit fünf Räumen**, Verbindungsgängen, Säulen als Deckung und Zentralbunker (32 × 32 Zellen)
+- **Drei Waffen** mit eigenem Munitionssystem, Nachladezeiten und HUD-Symbol
+- **Munitionskisten** auf der Karte (Respawn alle 12 Sekunden)
+- HUD mit Gesundheit, Munition, aktueller Waffe, Score-Liste, Killfeed, Ping und Respawn-Countdown
+- Gegner als **sichtbare Figuren mit Namensschild und Lebensbalken** über dem Kopf
+- Sounds komplett per **Web Audio API** synthetisiert (Schüsse, Treffer, Nachladen, Pickup, Respawn)
+- Mündungsfeuer, Rückstoß, Treffer-Marker, Bildschirm-Rot bei Schaden
+
+**Technik**
+
+- **Serverautoritativ**: Der Server besitzt Position, Treffer, Munition und Punkte. Clients senden nur Eingaben.
+- **Client-Vorhersage** für die eigene Bewegung (identische Physikfunktion auf Server und Client)
+- **Interpolation** fremder Spieler (110 ms Puffer) für flüssige Bewegung trotz 20 Snapshots/s
+- **Lag-Kompensation**: Treffer werden gegen die Position geprüft, die der Schütze tatsächlich gesehen hat
+- **Robuste Fehlerbehandlung**: Reconnect mit Backoff, "Server voll", Versionsprüfung, Heartbeat, Rate-Limit
+- **Desktop und Smartphone** in einem Client – Touch-UI erscheint automatisch, wenn keine Tastatur erkannt wird
+- Läuft ohne Build-Tools direkt im Browser; nur der Server braucht Node.js (≥ 18)
+
+<p align="center">
+  <img src="docs/screenshot-players.png" alt="Gegner mit Namensschild und Munitionskisten" width="620">
+</p>
+
+---
+
+## Schnellstart
+
+Voraussetzung: [Node.js](https://nodejs.org) 18 oder neuer.
+
+```bash
+git clone https://github.com/DEIN-NAME/doom-arena.git
+cd doom-arena
+npm install        # installiert nur eine Abhängigkeit: ws
+npm start
+```
+
+Der Server gibt beim Start alle Adressen aus:
+
+```
+  Lokal:      http://localhost:3000
+  Netzwerk:   http://192.168.1.42:3000   (WLAN)
+```
+
+1. **Host**: Browser auf dem Server-Rechner öffnen → `http://localhost:3000`
+2. **Mitspieler**: im gleichen WLAN dieselbe **Netzwerk-Adresse** öffnen
+3. Namen eingeben, **SERVER BEITRETEN** – fertig.
+
+Andere Ports oder Hosts:
+
+```bash
+PORT=8080 npm start          # Linux/macOS
+$env:PORT=8080; npm start    # Windows PowerShell
+HOST=0.0.0.0 npm start       # alle Netzwerkschnittstellen (Standard)
+```
+
+> **Wichtig:** Die Seite muss über den Server geöffnet werden. `client/index.html` direkt per
+> Doppelklick zu öffnen funktioniert nicht, weil dann kein WebSocket-Server erreichbar ist.
+
+**Im Internet spielen:** Server starten und den Port (Standard 3000) im Router weiterleiten bzw. den
+Server hinter einen Reverse-Proxy mit WebSocket-Unterstützung stellen. Für HTTPS-Seiten muss der
+Client automatisch `wss://` verwenden – das erkennt er an der Seiten-URL.
+
+---
+
+## Steuerung
+
+### Desktop
+
+| Taste | Funktion |
+| --- | --- |
+| `W` `A` `S` `D` | Laufen (vorwärts/links/rückwärts/rechts) |
+| `←` `→` | Umsehen (drehen) |
+| `↑` `↓` | Blickneigung (nur Optik) |
+| `Enter` | Schießen (halten = Dauerfeuer im Waffenrhythmus) |
+| `1` `2` `3` | Waffe wechseln (Pistole / Sturmgewehr / Schrotflinte) |
+| `R` | Nachladen |
+| `Shift` | Sprinten |
+| `Maus-Klick` | Zeiger sperren → Maus wird zum Umsehen, linke Taste feuert |
+| `Esc` | Zeigersperre lösen |
+
+### Touch (Smartphone/Tablet)
+
+| Geste/Element | Funktion |
+| --- | --- |
+| Joystick unten links | Laufen |
+| Wischen auf der rechten Bildschirmhälfte | Umsehen |
+| `FEUER` unten rechts | Schießen |
+| Buttons mit Waffensymbolen | Waffe wechseln |
+| `R` | Nachladen |
+| 🔇 / 📱 oben | Ton an/aus, Steuerung umschalten |
+
+Die Touch-Steuerung **erscheint automatisch**, wenn kein präziser Zeiger bzw. keine Tastatur erkannt
+wird (Media-Query `pointer: coarse` / `maxTouchPoints`). Wird danach eine echte Taste gedrückt,
+schaltet das Spiel automatisch auf Tastatur/Maus um. Über den 📱-Button lässt sich jederzeit manuell
+umschalten – auch im Menü.
+
+<p align="center">
+  <img src="docs/screenshot-mobile.png" alt="Touch-Steuerung auf dem Smartphone" width="300">
+</p>
+
+---
+
+## Waffen
+
+Jeder Spieler besitzt alle drei Waffen gleichzeitig.
+
+| # | Waffe | Schaden | Feuerrate | Magazin | Munition | Besonderheit |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | **Pistole** | 24 | 0,17 s | 14 | unbegrenzt | Startwaffe, präzise, immer einsatzbereit |
+| 2 | **Sturmgewehr** | 11 | 0,095 s | 35 | 70 (max. 245) | Dauerfeuer, hoher Schadensausstoß |
+| 3 | **Schrotflinte** | 9 × 13 | 0,9 s | 6 | 18 (max. 48) | 9 Kugeln pro Schuss, Nahkampf-Monster, langsames Nachladen |
+
+- **Treffererkennung:** Hitscan (sofortiger Strahl). Der Server castet pro Kugel einen Strahl in
+  Blickrichtung, prüft Wände und Figuren und wendet den Schaden an.
+- **Schadensabfall:** Nur die Schrotflinte verliert auf Distanz Schaden (auf 16 Zellen bleiben 20 %).
+- **Nachladen** passiert automatisch beim Feuern mit leerem Magazin oder manuell per `R`.
+- **Munitionskisten** (`AR` = Sturmgewehr, `SG` = Schrotflinte) füllen den Vorrat auf und
+  verschwinden für 12 Sekunden.
+- Bei jedem Schuss: eigener Sound je Waffe, Mündungsfeuer und Rückstoß; Treffer werden mit einem
+  Klick quittiert, Abschüsse mit einem Doppelton.
+
+---
+
+## Gameplay & Karte
+
+- **Modus:** Deathmatch, keine Teams, keine Zeitbegrenzung. Ein Abschuss = 1 Punkt.
+- **Tod:** Nach 0 HP ist der Spieler 3 Sekunden ausgeschaltet, sieht einen Countdown und die Anzeige,
+  wer ihn erledigt hat. Danach Respawn mit voller Gesundheit, Pistole und voller Munition.
+- **Spawn-Schutz:** 0,7 Sekunden Unverwundbarkeit nach dem Respawn.
+- **Karte:** 32 × 32 Zellen, vier Eckräume (Ziegel, Metall, Tech, Hof), Zentralbunker mit vier Türen,
+  durchgehende Gänge, Säulen und Ecken als Deckung. Wandtypen: Stein, Metall, Tech, Ziegel.
+  Ein Test stellt sicher, dass die Karte geschlossen, vollständig erreichbar und jeder Spawnpunkt frei ist.
+- **Sicht:** Raycasting mit Sichtweite 26 Zellen, Distanznebel und perspektivisch texturiertem
+  Boden und Decke.
+
+---
+
+## Wie der Netcode funktioniert
+
+```
+Client                          Server (autoritativ)
+  │  input (60/s)                 │
+  ├──────────────────────────────▶│  60 Hz Simulation: Bewegung, Wände,
+  │                               │  Feuerrate, Munition, Treffer, Respawn
+  │  snapshot (20/s)              │
+  │◀──────────────────────────────┤  Weltzustand + eigener Zustand (ack)
+  │                               │
+  │  eigene Bewegung:             │
+  │  sofort lokal (Prediction)    │
+  │  fremde Spieler:              │
+  │  Interpolation 110 ms zurück  │
+```
+
+- **Serverautoritativ:** Der Client kann Position, Treffer und Munition nicht fälschen. Der Server
+  klemmt alle Eingaben (`NaN`, `Infinity`, ungültige Waffenindizes), prüft Feuerraten selbst und
+  ignoriert veraltete Sequenznummern.
+- **Client-Vorhersage:** Die eigene Bewegung rechnet der Client mit **derselben Funktion**
+  (`shared/movement.js`) wie der Server. Kleine Abweichungen werden über ~100 ms weich ausgeglichen,
+  große (z. B. Respawn) sofort übernommen – dadurch keine Ruckler, aber der Server behält recht.
+- **Interpolation:** Fremde Spieler werden um `110 ms` verzögert zwischen zwei Snapshots interpoliert
+  (Position linear, Blickwinkel über den kürzesten Weg). Große Sprünge (> 3,5 Zellen, z. B. Respawn)
+  werden nicht interpoliert, sondern gesprungen.
+- **Lag-Kompensation:** Beim Schuss spult der Server die Gegner auf den Zeitpunkt zurück, den der
+  Schütze gesehen hat: `110 ms + halbe gemessene Laufzeit` (maximal 260 ms). Dafür hält jeder Spieler
+  einen Positionsverlauf von 1,5 Sekunden.
+- **Fehlerbehandlung:** Heartbeat alle 2 s erkennt tote Verbindungen, ein Rate-Limit (360 Nachrichten/s)
+  schützt vor Flooding, das Protokoll hat eine Versionsnummer (`PROTOCOL_VERSION`), der Client
+  verbindet sich bei Abbruch bis zu dreimal mit steigender Wartezeit neu und zeigt danach einen
+  Klartext-Fehler mit "Erneut versuchen".
+
+### Protokoll (JSON über WebSocket, Pfad `/ws`)
+
+**Client → Server**
+
+| Typ | Felder | Bedeutung |
+| --- | --- | --- |
+| `join` | `name`, `version` | Beitritt; falsche Version wird abgelehnt |
+| `input` | `seq`, `forward`, `strafe`, `yaw`, `pitch`, `fire`, `sprint`, `weapon` | Eingabezustand |
+| `reload` | – | Nachladen anfordern |
+| `ping` | `ts` | Laufzeitmessung |
+| `rtt` | `rtt` | Gemessene Laufzeit (Basis der Lag-Kompensation) |
+
+**Server → Client**
+
+| Typ | Inhalt |
+| --- | --- |
+| `welcome` | `id`, `name`, `color`, `version`, `serverTime`, `maxPlayers` |
+| `snap` | `ts`, `players[]`, `crates[]`, `you{...}` (eigener Zustand, Munition, `ack`) |
+| `shot` | `id`, `weapon`, `x`, `z`, `yaw` – für Schussgeräusche der Mitspieler |
+| `hit` | `target`, `dmg`, `killed` – nur an den Schützen |
+| `damaged` | `from`, `fromName`, `dmg`, `hp` – nur an das Opfer |
+| `kill` | `killerId`, `killer`, `victimId`, `victim`, `weapon` |
+| `pickup` | `weapon`, `amount`, `crate` |
+| `respawned` | – |
+| `join` / `leave` | `id`, `name`, `color` |
+| `pong` | `ts` |
+| `error` | `code` (`version`, `server_full`, `rate_limit`, `bad_json`, `join_timeout`), `message` |
+
+---
+
+## Projektstruktur
+
+```text
+doom-arena/
+├── server/
+│   ├── index.js          HTTP-Server (statische Dateien) + WebSocket + Tick-Loop
+│   └── game.js           Autoritative Simulation: Bewegung, Treffer, Munition, Punkte
+├── client/
+│   ├── index.html        HUD, Menü, Touch-Steuerung
+│   ├── css/style.css     Layout für Desktop und Touch
+│   └── js/
+│       ├── main.js       Startpunkt: Menü, Verbindung, Verdrahtung
+│       ├── game.js       Prediction, Interpolation, Effekte, Spielschleife
+│       ├── renderer.js   Raycasting-Renderer (Wände, Sprites, Waffe, Namensschilder)
+│       ├── textures.js   Prozedurale Texturen und Figuren (keine Bilddateien)
+│       ├── input.js      Tastatur, Maus, Touch – inkl. automatischer Umschaltung
+│       ├── hud.js        HUD, Score-Liste, Killfeed, Meldungen
+│       ├── audio.js      Web-Audio-Sounds
+│       └── net.js        WebSocket-Client mit Reconnect und Ping
+├── shared/               identisch auf Server und Client
+│   ├── config.js         Spielkonstanten (Ticks, Tempo, Limits)
+│   ├── weapons.js        Waffendaten und Schadensabfall
+│   ├── map.js            Kartenraster, Raycast, Kollision, Spawns, Kisten
+│   └── movement.js       Bewegungsphysik (Server + Client-Vorhersage)
+├── tests/
+│   ├── map.test.js       Karte: rechteckig, geschlossen, erreichbar, Spawns frei
+│   ├── game.test.js      Simulation: Bewegung, Wände, Waffen, Treffer, Respawn, Kisten
+│   └── integration.test.js  HTTP + WebSocket + Kill/Respawn über die echte Leitung
+├── tools/e2e.js          Browser-End-to-End-Test (Puppeteer) + Screenshots
+├── docs/                 Screenshots für die README
+├── package.json
+├── LICENSE               MIT
+└── .gitignore
+```
+
+---
+
+## Tests
+
+```bash
+npm test
+```
+
+Das startet die Testsuite mit dem eingebauten Node-Test-Runner (36 Tests, ca. 5 Sekunden):
+
+- **Karte:** Rastergröße, geschlossener Rand, Flood-Fill-Erreichbarkeit, freie Spawn- und Kistenpositionen,
+  Raycast-Distanzen, Wandkollision.
+- **Simulation:** Spawnzustand, Server-voll, Namensbereinigung, Vorwärts-/Seitwärtsbewegung, Wände,
+  Sprint, Waffenwechsel, Feuerrate, Munition und Nachladen (auch leerer Vorrat), Treffer,
+  Wand blockiert Schüsse, Schrotflinten-Schaden, Kill/Score/Respawn, Spawn-Schutz, Munitionskisten,
+  Lag-Kompensation, Snapshot-Inhalt, manipulierte Eingaben (`NaN`, `Infinity`, unbekannte Waffe).
+- **Integration:** statische Auslieferung inkl. Path-Traversal-Schutz, Beitritt zweier Clients,
+  gegenseitige Sichtbarkeit, Bewegung über die echte Leitung, Schuss → Treffer → Kill → Respawn,
+  Versionsmismatch, voller Server, kaputtes JSON.
+
+**Browser-Test (optional, prüft Rendering und Touch-Steuerung wirklich):**
+
+```bash
+npm install
+npm i --no-save puppeteer-core
+node tools/e2e.js        # Server muss parallel laufen (npm start)
+```
+
+Der Test steuert einen echten Headless-Browser, prüft Laden ohne Konsolenfehler, Bewegung mit `W`,
+Umsehen mit `→`, Schießen mit `Enter`, Waffenwechsel mit `1/2/3`, Joystick, Wisch-Umsehen und
+Feuer-Button auf einem emulierten Smartphone – und schreibt die Screenshots nach `docs/`.
+
+---
+
+## Anpassen
+
+| Was | Wo |
+| --- | --- |
+| Waffen (Schaden, Feuerrate, Munition, Streuung) | `shared/weapons.js` |
+| Karte (Raster, Spawnpunkte, Kisten) | `shared/map.js` – Zeichen: `.` frei, `#` Stein, `=` Metall, `+` Tech, `B` Ziegel |
+| Spieltempo, HP, Respawn-Zeit, Limits, FOV | `shared/config.js` |
+| Anzahl Spieler | `MAX_PLAYERS` in `shared/config.js` |
+| Optik der Wände | `client/js/textures.js` (prozedurale Texturen) |
+| HUD-Farben | CSS-Variablen oben in `client/css/style.css` |
+
+Nach Änderungen an `shared/*` immer **Server neu starten** und im Browser `Strg+F5` drücken –
+die Versionsprüfung verhindert sonst stille Fehler zwischen altem Client und neuem Server
+(`PROTOCOL_VERSION` in `shared/config.js` erhöhen, wenn sich das Protokoll ändert).
+
+---
+
+## Probleme & Lösungen
+
+| Problem | Ursache / Lösung |
+| --- | --- |
+| „Server voll (12 Spieler)" | Limit in `shared/config.js` (`MAX_PLAYERS`) erhöhen |
+| „Client und Server haben unterschiedliche Versionen" | Seite mit `Strg+F5` neu laden (alter Cache) |
+| Mitspieler kommt nicht rein | Gleiches WLAN? Firewall des Hosts muss Node.js/Port 3000 erlauben |
+| Port belegt | `PORT=8081 npm start` |
+| Keine Verbindung nach Serverneustart | Der Client verbindet sich bis zu dreimal automatisch neu, danach „Erneut versuchen" |
+| Touch-UI fehlt auf dem Tablet | 📱-Button drücken (manuelles Umschalten) |
+| Ruckelige Bewegung bei hohem Ping | Interpolation in `shared/config.js` (`INTERPOLATION_DELAY_MS`) erhöhen |
+| Schwache Handy-GPU | Renderauflösung passt sich automatisch an; `RENDER_COLUMNS` senken hilft weiter |
+
+---
+
+## Auf GitHub veröffentlichen
+
+```bash
+# 1. Repository lokal initialisieren
+git init
+git add .
+git commit -m "Doom Arena: browserbasierter Multiplayer-3D-Shooter"
+
+# 2. Leeres Repository auf GitHub anlegen (ohne README/Lizenz, die gibt es schon)
+#    https://github.com/new  →  Name z. B. "doom-arena"
+
+# 3. Remote verbinden und hochladen
+git branch -M main
+git remote add origin https://github.com/DEIN-NAME/doom-arena.git
+git push -u origin main
+```
+
+Tipps für das Repository:
+
+- **Beschreibung:** "Browserbasierter Multiplayer-3D-Shooter (Raycasting) mit Node.js/WebSocket-Server – spielbar auf Desktop und Smartphone."
+- **Topics:** `game`, `javascript`, `multiplayer`, `websocket`, `raycasting`, `three-d`, `shooter`, `canvas`
+- **Screenshots** liegen in `docs/` und werden oben in dieser README angezeigt; bei Bedarf einfach ersetzen.
+- Wer selbst hosten will, braucht nur Node.js – kein Build, keine Datenbank.
+
+---
+
+## Lizenz
+
+[MIT](LICENSE) – frei nutzbar, veränderbar und weitergebbar.
+
+Alle Texturen, Figuren und Sounds werden zur Laufzeit erzeugt; es werden keine fremden Assets
+mitgeliefert. Als einzige Laufzeitabhängigkeit wird [`ws`](https://github.com/websockets/ws) (MIT)
+für den WebSocket-Server verwendet.

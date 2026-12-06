@@ -1,0 +1,7 @@
+# Einheitliche Zeilenenden (LF) für saubere Diffs unter Windows/Linux/macOS
+* text=auto eol=lf
+
+# Binärdateien nicht konvertieren
+*.png binary
+*.jpg binary
+*.ico binary
