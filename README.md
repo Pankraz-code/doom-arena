@@ -61,7 +61,7 @@ Kein Build-Schritt, kein Bundler, keine externen Assets: HTML5-Canvas + JavaScri
 Voraussetzung: [Node.js](https://nodejs.org) 18 oder neuer.
 
 ```bash
-git clone https://github.com/DEIN-NAME/doom-arena.git
+git clone https://github.com/Pankraz-code/doom-arena.git
 cd doom-arena
 npm install        # installiert nur eine Abhängigkeit: ws
 npm start
@@ -299,15 +299,26 @@ Seine Adresse trägt man im Spiel ein:
 sprechen (`wss://`). Ein `ws://`-Server wird von Browsern als Mixed Content blockiert.
 Für lokal getestete Setups ohne TLS einfach beide Seiten über `http://` benutzen.
 
-### GitHub Pages in drei Schritten
+### GitHub Pages (bereits eingerichtet)
 
-1. Repository auf GitHub → **Settings → Pages**
-2. *Source:* „Deploy from a branch" → Branch `main`, Ordner **`/html`** → **Save**
-3. Nach ein bis zwei Minuten ist das Spiel unter
-   `https://DEIN-NAME.github.io/doom-arena/` erreichbar
-   (mit voreingestelltem Server z. B. `…/doom-arena/?server=wss://mein-server.onrender.com`).
+Das Repository bringt dafür einen Workflow mit: [`.github/workflows/pages.yml`](.github/workflows/pages.yml)
+baut `html/index.html` bei jedem Push neu und veröffentlicht den Ordner `html/`.
 
-Netlify/Vercel genauso: Ordner `html` als „Publish directory" angeben, kein Build-Kommando nötig.
+- **Live-Adresse:** <https://pankraz-code.github.io/doom-arena/>
+- Aktivieren/deaktivieren: **Settings → Pages → Build and deployment → Source: GitHub Actions**
+- Der Workflow läuft bei Änderungen an `html/`, `client/`, `shared/` oder dem Build-Skript
+  und lässt sich unter **Actions → Eigenständige HTML-Version auf GitHub Pages → Run workflow**
+  auch manuell starten.
+
+> GitHub Pages kann als Branch-Ordner nur `/` oder `/docs` veröffentlichen, deshalb der Weg
+> über Actions – so bleibt der Ordner `html/` wie gewünscht erhalten.
+
+### Andere Hoster (Netlify, Vercel, eigener Webspace)
+
+Dort einfach den Ordner `html` als „Publish directory" hochladen – kein Build-Kommando nötig,
+`html/index.html` ist bereits fertig. Nach Änderungen am Code `npm run build:standalone` ausführen
+und die Datei erneut hochladen (oder den Build-Befehl `npm run build:standalone` beim Hoster
+als Build-Schritt hinterlegen).
 
 ---
 
@@ -388,7 +399,7 @@ git commit -m "Doom Arena: browserbasierter Multiplayer-3D-Shooter"
 
 # 3. Remote verbinden und hochladen
 git branch -M main
-git remote add origin https://github.com/DEIN-NAME/doom-arena.git
+git remote add origin https://github.com/Pankraz-code/doom-arena.git
 git push -u origin main
 ```
 
