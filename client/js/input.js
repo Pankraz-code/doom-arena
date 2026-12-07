@@ -40,6 +40,8 @@
       this.yaw = 0;
       this.pitch = 0;
       this.fire = false;
+      // Zielen: Rechtsklick (Desktop) oder Zielknopf (Touch), gehalten.
+      this.aiming = false;
       this.keys = new Set();
       this.joystick = { x: 0, y: 0, active: false };
       this.touchMode = false;
@@ -156,6 +158,13 @@
       this.canvas.addEventListener('mousedown', (e) => {
         firstInput();
         if (this.touchMode) return;
+
+        // Rechtsklick = zielen, unabhängig vom Pointer Lock.
+        if (e.button === 2) {
+          this.aiming = true;
+          return;
+        }
+
         if (!this.pointerLocked && this.canvas.requestPointerLock) {
           // Erster Klick: Maus-Zielen aktivieren und gleich feuern, damit
           // sich der Klick nicht "verloren" anfühlt.
@@ -164,17 +173,27 @@
           return;
         }
         if (e.button === 0) this.fire = true;
-        if (e.button === 2) this.requestReload();
       });
 
       root.addEventListener('mouseup', (e) => {
         if (e.button === 0) this.fire = false;
+        if (e.button === 2) this.aiming = false;
+      });
+
+      // Fenster/Zeiger verloren → nicht "für immer" zielen.
+      root.addEventListener('blur', () => {
+        this.aiming = false;
+        this.fire = false;
       });
 
       this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
       document.addEventListener('pointerlockchange', () => {
         this.pointerLocked = document.pointerLockElement === this.canvas;
+        if (!this.pointerLocked) {
+          this.aiming = false;
+          this.fire = false;
+        }
       });
 
       root.addEventListener('mousemove', (e) => {
@@ -326,6 +345,23 @@
           this.requestReload();
         });
       }
+      // Touch: Zielknopf halten = zielen (Kimme und Korn).
+      if (els.aim) {
+        const start = (e) => {
+          e.preventDefault();
+          this.aiming = true;
+          els.aim.classList.add('pressed');
+        };
+        const stop = (e) => {
+          if (e) e.preventDefault();
+          this.aiming = false;
+          els.aim.classList.remove('pressed');
+        };
+        els.aim.addEventListener('pointerdown', start);
+        els.aim.addEventListener('pointerup', stop);
+        els.aim.addEventListener('pointercancel', stop);
+        els.aim.addEventListener('pointerleave', stop);
+      }
       for (const btn of els.weapons || []) {
         btn.addEventListener('pointerdown', (e) => {
           e.preventDefault();
@@ -375,10 +411,11 @@
       return {
         forward,
         strafe,
-        sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+        sprint: !this.aiming && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')),
         yaw: this.yaw,
         pitch: this.pitch,
         fire: this.fire,
+        aim: this.aiming,
       };
     }
 

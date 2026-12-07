@@ -234,10 +234,10 @@ test('Wände blockieren Schüsse', () => {
   const h = createHarness();
   const shooter = h.game.addPlayer('Schütze');
   const victim = h.game.addPlayer('Hinter der Wand');
-  // Zwischen beiden liegt die Ziegelwand des Raums bei x = 12 (Zeile 9).
-  placePlayer(shooter, 10.5, 9.5, 0);
-  placePlayer(victim, 14.5, 9.5, Math.PI);
-  victim.history = [{ t: 0, x: 14.5, z: 9.5 }];
+  // Zwischen beiden liegt die Ostmauer des Ziegelraums (Zelle x = 14, z = 5).
+  placePlayer(shooter, 13.5, 5.5, 0);
+  placePlayer(victim, 15.5, 5.5, Math.PI);
+  victim.history = [{ t: 0, x: 15.5, z: 5.5 }];
 
   h.game.handleInput(shooter, { seq: 1, fire: true, yaw: 0 });
   h.game.tick(1 / 60);
@@ -554,4 +554,33 @@ test('Loot verschwindet nach seiner Lebenszeit', () => {
   h.advance(CONFIG.LOOT.LIFETIME_MS + 500);
   h.ticks(1);
   assert.strictEqual(h.game.loot.length, 0, 'abgelaufener Loot wird entfernt');
+});
+
+test('Zielen bremst die Bewegung', () => {
+  const h = createHarness();
+  const fast = h.game.addPlayer('Schnell');
+  const aimed = h.game.addPlayer('Zielend');
+  // Freie Strecke am Nordrand entlang (x wächst, kein Hindernis bis x = 46)
+  placePlayer(fast, 5.5, 1.5, 0);
+  placePlayer(aimed, 5.5, 1.5, 0);
+
+  h.game.handleInput(fast, { seq: 1, forward: 1, yaw: 0, aim: false });
+  h.game.handleInput(aimed, { seq: 1, forward: 1, yaw: 0, aim: true });
+  h.ticks(30);
+
+  const dFast = Math.hypot(fast.x - 5.5, fast.z - 1.5);
+  const dAimed = Math.hypot(aimed.x - 5.5, aimed.z - 1.5);
+  assert.strictEqual(aimed.input.aim, true, 'Server merkt sich das Zielen');
+  assert.ok(dFast > 0.6, `Kontrolle: ohne Zielen muss der Spieler laufen (${dFast.toFixed(2)})`);
+  assert.ok(
+    dAimed < dFast * 0.75,
+    `Zielen muss bremsen (${dAimed.toFixed(2)} vs ${dFast.toFixed(2)} Zellen)`
+  );
+});
+
+test('200 Leben und Ziel-Konstanten sind gesetzt', () => {
+  assert.strictEqual(CONFIG.PLAYER.maxHealth, 200);
+  assert.ok(CONFIG.AIM.SPREAD_FACTOR > 0 && CONFIG.AIM.SPREAD_FACTOR < 1, 'Streuung sinkt beim Zielen');
+  assert.ok(CONFIG.AIM.FOV_FACTOR > 0 && CONFIG.AIM.FOV_FACTOR < 1, 'Sichtfeld wird enger');
+  assert.ok(CONFIG.PLAYER.aimSpeedFactor > 0 && CONFIG.PLAYER.aimSpeedFactor < 1, 'Zielen bremst');
 });

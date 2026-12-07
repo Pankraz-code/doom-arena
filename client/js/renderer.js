@@ -138,15 +138,19 @@
 
       // Warme Lampen in den vier Räumen und im Zentralbunker
       const lamps = [
-        { x: 7.0, z: 6.5, c: [0.72, 0.44, 0.18], r: 6.2, i: 1.25 }, // Ziegelraum
-        { x: 24.0, z: 6.5, c: [0.42, 0.52, 0.68], r: 6.2, i: 1.05 }, // Metallraum
-        { x: 7.5, z: 24.5, c: [0.68, 0.42, 0.18], r: 6.2, i: 1.2 }, // Tech-Raum
-        { x: 24.0, z: 24.5, c: [0.70, 0.50, 0.24], r: 6.5, i: 1.15 }, // Hof
-        { x: 15.5, z: 15.5, c: [0.44, 0.52, 0.66], r: 7.0, i: 1.15 }, // Bunker
-        { x: 15.5, z: 6.0, c: [0.30, 0.34, 0.44], r: 7.5, i: 0.75 }, // Nordgang
-        { x: 15.5, z: 25.0, c: [0.30, 0.34, 0.44], r: 7.5, i: 0.75 }, // Südgang
-        { x: 6.0, z: 15.5, c: [0.32, 0.36, 0.46], r: 7.5, i: 0.75 }, // Westgang
-        { x: 25.0, z: 15.5, c: [0.32, 0.36, 0.46], r: 7.5, i: 0.75 }, // Ostgang
+        { x: 8.5, z: 8.5, c: [0.72, 0.44, 0.18], r: 7.5, i: 1.25 }, // Ziegelraum NW
+        { x: 38.5, z: 8.5, c: [0.42, 0.52, 0.68], r: 7.5, i: 1.05 }, // Metallraum NO
+        { x: 8.5, z: 38.5, c: [0.68, 0.42, 0.18], r: 7.5, i: 1.2 }, // Tech-Raum SW
+        { x: 38.5, z: 38.5, c: [0.70, 0.50, 0.24], r: 7.5, i: 1.15 }, // Hof SO
+        { x: 23.5, z: 8.0, c: [0.44, 0.56, 0.70], r: 7.0, i: 1.05 }, // Nordhalle
+        { x: 23.5, z: 39.0, c: [0.44, 0.56, 0.70], r: 7.0, i: 1.05 }, // Südhalle
+        { x: 23.5, z: 23.5, c: [0.44, 0.52, 0.66], r: 7.5, i: 1.15 }, // Bunker
+        { x: 23.5, z: 2.5, c: [0.30, 0.34, 0.44], r: 8.0, i: 0.75 }, // Nordring
+        { x: 23.5, z: 45.5, c: [0.30, 0.34, 0.44], r: 8.0, i: 0.75 }, // Südring
+        { x: 2.5, z: 23.5, c: [0.32, 0.36, 0.46], r: 8.0, i: 0.75 }, // Westring
+        { x: 45.5, z: 24.0, c: [0.32, 0.36, 0.46], r: 8.0, i: 0.75 }, // Ostring
+        { x: 13.5, z: 23.5, c: [0.34, 0.38, 0.48], r: 7.0, i: 0.7 }, // Westgang
+        { x: 34.5, z: 23.5, c: [0.34, 0.38, 0.48], r: 7.0, i: 0.7 }, // Ostgang
       ];
       for (const lamp of lamps) addLight(lamp.x, lamp.z, lamp.r, lamp.c, lamp.i);
 
@@ -292,8 +296,11 @@
 
       const dirX = Math.cos(cam.yaw);
       const dirZ = Math.sin(cam.yaw);
-      const planeX = -Math.sin(cam.yaw) * this.planeLen;
-      const planeZ = Math.cos(cam.yaw) * this.planeLen;
+      // Zielen zoomt heran: kleineres Sichtfeld = längere Bildebene.
+      const zoom = view.aim ? CONFIG.AIM.FOV_FACTOR : 1;
+      const planeLen = this.planeLen * zoom;
+      const planeX = -Math.sin(cam.yaw) * planeLen;
+      const planeZ = Math.cos(cam.yaw) * planeLen;
 
       // Horizont verschiebt sich mit Blickneigung, Lauf-Wippen und Wackeln.
       // positive Blickneigung = nach oben schauen: der Horizont wandert nach unten.
@@ -868,11 +875,14 @@
       const recoil = view.recoil || 0;
       const slide = Math.max(0, Math.min(1, view.slide || 0));
 
-      // Waffe leicht gedreht in der Hand - wirkt natuerlicher als senkrecht.
-      const rot = (-20 * Math.PI) / 180;
-      const scale = Math.min(w, h) / (view.touchMode ? 520 : 500);
-      const baseX = (view.touchMode ? w * 0.60 : w * 0.74) + bobX - recoil * 0.2;
-      const baseY = h + 12 + bobY + recoil * 1.1 - (view.touchMode ? h * 0.09 : 0);
+      // Beim Zielen wandert die Waffe in die Bildmitte und wird aufgerichtet.
+      const aim = view.aim === true;
+      const rot = ((aim ? -4 : -20) * Math.PI) / 180;
+      const scale = (Math.min(w, h) / (view.touchMode ? 520 : 500)) * (aim ? 1.06 : 1);
+      const restX = view.touchMode ? w * 0.6 : w * 0.74;
+      const baseX = (aim ? w * 0.5 - 4 : restX) + bobX * (aim ? 0.4 : 1) - recoil * 0.2;
+      const baseY =
+        h + 12 + bobY + recoil * 1.1 - (view.touchMode ? h * 0.09 : 0) - (aim ? h * 0.07 : 0);
 
       ctx.save();
       ctx.translate(baseX, baseY);

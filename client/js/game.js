@@ -83,6 +83,7 @@
             pitch: this.input.pitch,
             fire: false,
             sprint: false,
+            aim: this.input.aiming === true,
             weapon: this.localWeapon,
           });
         }
@@ -428,6 +429,7 @@
       }
 
       this.sendInputIfDue(dt);
+      this.hud.setAiming(this.input.aiming === true);
       this.render(dt, now);
       this.trackFrameRate(dt, now);
     }
@@ -463,7 +465,13 @@
       const state = this.input.getState();
       stepMovement(
         self,
-        { forward: state.forward, strafe: state.strafe, sprint: state.sprint, yaw: state.yaw },
+        {
+          forward: state.forward,
+          strafe: state.strafe,
+          sprint: state.sprint,
+          aim: state.aim === true,
+          yaw: state.yaw,
+        },
         dt,
         MAP,
         CONFIG
@@ -542,6 +550,7 @@
         pitch: round3(state.pitch),
         fire: state.fire,
         sprint: state.sprint,
+        aim: state.aim === true,
         weapon: this.localWeapon,
       });
     }
@@ -608,6 +617,7 @@
         shake: this.shake,
         particles: this.particles ? this.particles.items : null,
         selfId: this.selfId,
+        aim: this.input.aiming === true,
         touchMode: this.input.touchMode,
       });
     }

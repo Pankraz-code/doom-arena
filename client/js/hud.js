@@ -151,7 +151,8 @@
 
       // --- Gesundheit ------------------------------------------------------
       const hp = Math.max(0, Math.round(you.hp || 0));
-      const ratio = Math.max(0, Math.min(1, hp / 100));
+      const maxHp = (window.ARENA && window.ARENA.CONFIG ? window.ARENA.CONFIG.PLAYER.maxHealth : 200);
+      const ratio = Math.max(0, Math.min(1, hp / maxHp));
       if (hp !== this.lastHpRatio) {
         this.el.hpValue.textContent = String(hp);
         this.el.hpBar.style.width = `${ratio * 100}%`;
@@ -307,6 +308,14 @@
         el.classList.add('fade');
         setTimeout(() => el.remove(), 450);
       }, 5200);
+    }
+
+    /** Fadenkreuz beim Zielen enger/heller machen. */
+    setAiming(active) {
+      const on = active === true;
+      if (on === this.aimingState) return;
+      this.aimingState = on;
+      if (this.el.crosshair) this.el.crosshair.classList.toggle('aiming', on);
     }
 
     setRespawnKiller(name) {

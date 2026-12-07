@@ -468,6 +468,20 @@ body {
   background: #ff5252;
 }
 
+/* Beim Zielen (Rechtsklick/ZIEL) wird das Fadenkreuz enger und warm eingefärbt. */
+.crosshair.aiming {
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  transition: width 90ms ease, height 90ms ease, margin 90ms ease;
+}
+
+.crosshair.aiming::before,
+.crosshair.aiming::after {
+  background: #ffb066;
+  box-shadow: 0 0 4px rgba(255, 140, 60, 0.8);
+}
+
 .hitmarker {
   position: absolute;
   top: 50%;
@@ -726,6 +740,17 @@ body {
 .touch-btn.small {
   width: 52px;
   height: 40px;
+}
+
+.touch-btn.aim {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  background: radial-gradient(circle at 40% 35%, rgba(90, 190, 255, 0.42), rgba(18, 58, 105, 0.55));
+  border: 2px solid rgba(140, 210, 255, 0.65);
 }
 
 .touch-btn.fire {
@@ -1183,6 +1208,7 @@ kbd {
         <button class="touch-btn wbtn" data-weapon="1"><span class="wicon" data-icon="1"></span></button>
         <button class="touch-btn wbtn" data-weapon="2"><span class="wicon" data-icon="2"></span></button>
       </div>
+      <button id="btnAim" class="touch-btn aim" aria-label="Zielen">ZIEL</button>
       <button id="btnFire" class="touch-btn fire" aria-label="Feuern">FEUER</button>
     </div>
   </div>
@@ -1207,6 +1233,7 @@ kbd {
           <ul>
             <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> laufen</li>
             <li><b>Maus</b> umsehen (Klick ins Bild)</li>
+            <li><b>Rechtsklick</b> zielen (Zoom, weniger Streuung)</li>
             <li><kbd>←</kbd><kbd>→</kbd> drehen · <kbd>↑</kbd><kbd>↓</kbd> blicken</li>
             <li><kbd>Enter</kbd> oder Klick schießen</li>
             <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Waffe wechseln</li>
@@ -1219,6 +1246,7 @@ kbd {
             <li>Joystick links: laufen</li>
             <li>Rechts wischen: umsehen</li>
             <li>Feuer-Button: schießen</li>
+            <li>ZIEL halten: zielen (Zoom)</li>
             <li>Buttons 1/2/3: Waffe wechseln</li>
             <li>R: nachladen</li>
             <li class="muted">Touch-UI erscheint automatisch ohne Tastatur</li>
@@ -1296,7 +1324,8 @@ kbd {
       sprintSpeed: 4.3,
       acceleration: 26, // Annäherung an Zielgeschwindigkeit
       friction: 14,
-      maxHealth: 100,
+      maxHealth: 200, // 200 statt 100 Leben – längere Feuergefechte
+      aimSpeedFactor: 0.5, // Tempo beim Zielen (Rechtsklick/Maus oder Touch-Zielknopf)
       maxPitch: 1.15, // volle Blickneigung nach oben/unten (nur Optik; Treffer zählen horizontal)
       maxNameLength: 14,
     },
@@ -1312,17 +1341,23 @@ kbd {
     // --- Rendering ----------------------------------------------------------
     FOV_DEG: 78,
     RENDER_COLUMNS: 620, // Raycasting-Auflösung (wird hochskaliert)
-    MAX_VIEW_DISTANCE: 26,
+    MAX_VIEW_DISTANCE: 30, // größere Karte: etwas weitere Sicht
+
+    // --- Zielen (Kimme und Korn) -------------------------------------------
+    AIM: {
+      FOV_FACTOR: 0.68, // Sichtfeld beim Zielen (kleiner = stärkerer Zoom)
+      SPREAD_FACTOR: 0.42, // Streuung beim Zielen (kleiner = präziser)
+    },
 
     // --- Bots (Server-KI) ---------------------------------------------------
-    BOTS: 3, // Anzahl Bots, die der Server selbst ins Spiel setzt (0 = aus)
+    BOTS: 4, // Anzahl Bots, die der Server selbst ins Spiel setzt (0 = aus)
     BOT_NAMES: [
       'Ravager', 'Nova', 'Bishop', 'Havoc', 'Ripley', 'Vex', 'Slayer', 'Kilo',
     ],
 
     // --- Loot (Drops beim Tod) ----------------------------------------------
     LOOT: {
-      MEDKIT_HEAL: 40, // Heilung durch ein Medkit
+      MEDKIT_HEAL: 60, // Heilung durch ein Medkit (bei 200 HP)
       LIFETIME_MS: 30000, // so lange bleibt ein Drop liegen
       AMMO_CHANCE: 0.85, // Chance auf zusätzliche Munition im Drop
       MAX: 24, // Obergrenze gleichzeitig liegender Drops
@@ -1466,8 +1501,9 @@ kbd {
 /**
  * shared/map.js
  * -----------------------------------------------------------------------------
- * Die Deathmatch-Karte: ein 32x32-Zellenraster (1 Zelle = 1 Welteinheit) mit
- * fünf Räumen, Verbindungsgängen, Säulen als Deckung und Spawn-/Kistenpositionen.
+ * Die Deathmatch-Karte: ein 48x48-Zellenraster (1 Zelle = 1 Welteinheit) mit
+ * sechs Räumen und Hallen, Außenring, Verbindungsgängen, Säulen als Deckung und
+ * Spawn-/Kistenpositionen.
  *
  * Zeichen im Raster:
  *   '.'  begehbarer Boden
@@ -1483,38 +1519,54 @@ kbd {
   'use strict';
 
   const GRID = [
-    '################################',
-    '#..............................#',
-    '#..............==..............#',
-    '#..BBBBBBBBBB......==========..#',
-    '#..B........B......=........=..#',
-    '#..B.BB..BB.B......=.==...===..#',
-    '#..B...........==...........=..#',
-    '#..B........................=..#',
-    '#..B.BB.....B......=.==.....=..#',
-    '#..B........B..==..=........=..#',
-    '#..BBBB..BBBB......====..====..#',
-    '#..........#........#..........#',
-    '#.....=..................=.....#',
-    '#............++..++............#',
-    '#............+....+............#',
-    '#........=.....++.....=........#',
-    '#..............++..............#',
-    '#............+....+............#',
-    '#............++..++............#',
-    '#.....=..................=.....#',
-    '#..........#........#..........#',
-    '#..++++..++++......####..####..#',
-    '#..+........+..=...#........#..#',
-    '#..+.++...+.+......#.#....#.#..#',
-    '#..+......+.+......#.#....#.#..#',
-    '#..+...........=............#..#',
-    '#..+.++..............##.....#..#',
-    '#..+........+......#........#..#',
-    '#..++++++++++......##########..#',
-    '#..............==..............#',
-    '#..............................#',
-    '################################',
+    '################################################',
+    '#..............................................#',
+    '#...................=......=...................#',
+    '#..BBBBBBBBBBBB..................============..#',
+    '#..B..........B.#..............#.=..........=..#',
+    '#..B..........B.#..++++++++++..#.=..........=..#',
+    '#..B..........B.#..+........+..#.=..........=..#',
+    '#..B..........B.#..............#.=..........=..#',
+    '#..B............#..............#............=..#',
+    '#..B............#..+........+..#............=..#',
+    '#..B..........B....+........+....=..........=..#',
+    '#..B..........B....++++..++++....=..........=..#',
+    '#..B..........B.#..............#.=..........=..#',
+    '#..B..........B.#..............#.=..........=..#',
+    '#..BBBBB..BBBBB.#..............#.=====..=====..#',
+    '#...............#.=..........=.#...............#',
+    '#...####..####..#..............#..####..####...#',
+    '#...............#..............#...............#',
+    '#..............................................#',
+    '#..............................................#',
+    '#.=...=........=....===..===....=........=...=.#',
+    '#...................=......=...................#',
+    '#...................=......=...................#',
+    '#......................==......................#',
+    '#......................==......................#',
+    '#...................=......=...................#',
+    '#...................=......=...................#',
+    '#.=...=........=....===..===....=........=...=.#',
+    '#..............................................#',
+    '#..............................................#',
+    '#...............#..............#...............#',
+    '#...####..####..#..............#..####..####...#',
+    '#...............#.=..........=.#...............#',
+    '#..+++++..+++++.#..............#.BBBBB..BBBBB..#',
+    '#..+..........+.#..............#.B..........B..#',
+    '#..+..........+.#..............#.B..........B..#',
+    '#..+..........+....====..====....B..........B..#',
+    '#..+..........+....=........=....B..........B..#',
+    '#..+............#..=........=..#............B..#',
+    '#..+............#..............#............B..#',
+    '#..+..........+.#..............#.B..........B..#',
+    '#..+..........+.#..=........=..#.B..........B..#',
+    '#..+..........+.#..==========..#.B..........B..#',
+    '#..+..........+.#..............#.B..........B..#',
+    '#..++++++++++++..................BBBBBBBBBBBB..#',
+    '#...................=......=...................#',
+    '#..............................................#',
+    '################################################',
   ];
 
   const CHAR_TO_TYPE = { '.': 0, '#': 1, '=': 2, '+': 3, B: 4 };
@@ -1653,33 +1705,49 @@ kbd {
   }
 
   /** Spawnpunkte in Räumen und Gängen (Weltkoordinaten). */
+  /** Spawnpunkte in Räumen, Hallen und im Außenring (Weltkoordinaten). */
   const SPAWN_POINTS = [
-    { x: 6.5, z: 6.5 }, // Ziegelraum oben links
-    { x: 9.5, z: 8.5 },
-    { x: 23.5, z: 6.5 }, // Metallraum oben rechts
-    { x: 25.5, z: 8.5 },
-    { x: 8.5, z: 23.5 }, // Tech-Raum unten links
-    { x: 8.5, z: 26.5 },
-    { x: 23.5, z: 23.5 }, // Hof unten rechts
+    { x: 7.5, z: 7.5 },
+    { x: 11.5, z: 11.5 },
+    { x: 37.5, z: 7.5 },
+    { x: 41.5, z: 11.5 },
+    { x: 7.5, z: 37.5 },
+    { x: 11.5, z: 41.5 },
+    { x: 37.5, z: 37.5 },
+    { x: 41.5, z: 41.5 },
+    { x: 21.5, z: 8.5 },
+    { x: 26.5, z: 8.5 },
+    { x: 21.5, z: 39.5 },
+    { x: 26.5, z: 39.5 },
+    { x: 21.5, z: 21.5 },
     { x: 26.5, z: 26.5 },
-    { x: 14.5, z: 14.5 }, // Zentralbunker
-    { x: 17.5, z: 17.5 },
-    { x: 15.5, z: 11.5 }, // Nord-Süd-Gang
-    { x: 15.5, z: 20.5 },
-    { x: 6.5, z: 15.5 }, // West-Ost-Gang
-    { x: 25.5, z: 15.5 },
-    { x: 15.5, z: 1.5 }, // Kartenränder
-    { x: 15.5, z: 30.5 },
+    { x: 23.5, z: 13.5 },
+    { x: 23.5, z: 34.5 },
+    { x: 13.5, z: 23.5 },
+    { x: 34.5, z: 23.5 },
+    { x: 23.5, z: 2.5 },
+    { x: 23.5, z: 45.5 },
+    { x: 2.5, z: 23.5 },
+    { x: 45.5, z: 24.5 },
   ];
 
   /** Munitionskisten. Position fest, Respawn wird vom Server getaktet. */
+  /** Munitionskisten. Position fest, Respawn wird vom Server getaktet. */
   const CRATE_SPAWNS = [
-    { x: 8.5, z: 5.5, type: 'rifle' },
-    { x: 24.5, z: 5.5, type: 'shotgun' },
-    { x: 6.5, z: 27.5, type: 'shotgun' },
-    { x: 27.5, z: 26.5, type: 'rifle' },
-    { x: 15.5, z: 12.5, type: 'rifle' },
-    { x: 16.5, z: 19.5, type: 'shotgun' },
+    { x: 7.5, z: 5.5, type: 'rifle' },
+    { x: 11.5, z: 13.5, type: 'shotgun' },
+    { x: 37.5, z: 5.5, type: 'shotgun' },
+    { x: 41.5, z: 13.5, type: 'rifle' },
+    { x: 7.5, z: 42.5, type: 'rifle' },
+    { x: 11.5, z: 35.5, type: 'shotgun' },
+    { x: 41.5, z: 42.5, type: 'rifle' },
+    { x: 37.5, z: 35.5, type: 'shotgun' },
+    { x: 23.5, z: 7.5, type: 'rifle' },
+    { x: 23.5, z: 40.5, type: 'shotgun' },
+    { x: 21.5, z: 23.5, type: 'rifle' },
+    { x: 26.5, z: 23.5, type: 'shotgun' },
+    { x: 15.5, z: 13.5, type: 'rifle' },
+    { x: 32.5, z: 34.5, type: 'shotgun' },
   ];
 
   const MAP = {
@@ -1747,7 +1815,13 @@ kbd {
       wishZ /= wishLen;
     }
 
-    const speed = input.sprint ? P.sprintSpeed : P.walkSpeed;
+    // Beim Zielen wird langsamer gegangen (Sprint ist dann aus).
+    const aiming = input.aim === true;
+    const speed = aiming
+      ? P.walkSpeed * (P.aimSpeedFactor == null ? 0.5 : P.aimSpeedFactor)
+      : input.sprint
+        ? P.sprintSpeed
+        : P.walkSpeed;
     const targetVx = wishX * speed;
     const targetVz = wishZ * speed;
 
@@ -2718,6 +2792,8 @@ kbd {
       this.yaw = 0;
       this.pitch = 0;
       this.fire = false;
+      // Zielen: Rechtsklick (Desktop) oder Zielknopf (Touch), gehalten.
+      this.aiming = false;
       this.keys = new Set();
       this.joystick = { x: 0, y: 0, active: false };
       this.touchMode = false;
@@ -2834,6 +2910,13 @@ kbd {
       this.canvas.addEventListener('mousedown', (e) => {
         firstInput();
         if (this.touchMode) return;
+
+        // Rechtsklick = zielen, unabhängig vom Pointer Lock.
+        if (e.button === 2) {
+          this.aiming = true;
+          return;
+        }
+
         if (!this.pointerLocked && this.canvas.requestPointerLock) {
           // Erster Klick: Maus-Zielen aktivieren und gleich feuern, damit
           // sich der Klick nicht "verloren" anfühlt.
@@ -2842,17 +2925,27 @@ kbd {
           return;
         }
         if (e.button === 0) this.fire = true;
-        if (e.button === 2) this.requestReload();
       });
 
       root.addEventListener('mouseup', (e) => {
         if (e.button === 0) this.fire = false;
+        if (e.button === 2) this.aiming = false;
+      });
+
+      // Fenster/Zeiger verloren → nicht "für immer" zielen.
+      root.addEventListener('blur', () => {
+        this.aiming = false;
+        this.fire = false;
       });
 
       this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
       document.addEventListener('pointerlockchange', () => {
         this.pointerLocked = document.pointerLockElement === this.canvas;
+        if (!this.pointerLocked) {
+          this.aiming = false;
+          this.fire = false;
+        }
       });
 
       root.addEventListener('mousemove', (e) => {
@@ -3004,6 +3097,23 @@ kbd {
           this.requestReload();
         });
       }
+      // Touch: Zielknopf halten = zielen (Kimme und Korn).
+      if (els.aim) {
+        const start = (e) => {
+          e.preventDefault();
+          this.aiming = true;
+          els.aim.classList.add('pressed');
+        };
+        const stop = (e) => {
+          if (e) e.preventDefault();
+          this.aiming = false;
+          els.aim.classList.remove('pressed');
+        };
+        els.aim.addEventListener('pointerdown', start);
+        els.aim.addEventListener('pointerup', stop);
+        els.aim.addEventListener('pointercancel', stop);
+        els.aim.addEventListener('pointerleave', stop);
+      }
       for (const btn of els.weapons || []) {
         btn.addEventListener('pointerdown', (e) => {
           e.preventDefault();
@@ -3053,10 +3163,11 @@ kbd {
       return {
         forward,
         strafe,
-        sprint: this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'),
+        sprint: !this.aiming && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')),
         yaw: this.yaw,
         pitch: this.pitch,
         fire: this.fire,
+        aim: this.aiming,
       };
     }
 
@@ -3414,15 +3525,19 @@ kbd {
 
       // Warme Lampen in den vier Räumen und im Zentralbunker
       const lamps = [
-        { x: 7.0, z: 6.5, c: [0.72, 0.44, 0.18], r: 6.2, i: 1.25 }, // Ziegelraum
-        { x: 24.0, z: 6.5, c: [0.42, 0.52, 0.68], r: 6.2, i: 1.05 }, // Metallraum
-        { x: 7.5, z: 24.5, c: [0.68, 0.42, 0.18], r: 6.2, i: 1.2 }, // Tech-Raum
-        { x: 24.0, z: 24.5, c: [0.70, 0.50, 0.24], r: 6.5, i: 1.15 }, // Hof
-        { x: 15.5, z: 15.5, c: [0.44, 0.52, 0.66], r: 7.0, i: 1.15 }, // Bunker
-        { x: 15.5, z: 6.0, c: [0.30, 0.34, 0.44], r: 7.5, i: 0.75 }, // Nordgang
-        { x: 15.5, z: 25.0, c: [0.30, 0.34, 0.44], r: 7.5, i: 0.75 }, // Südgang
-        { x: 6.0, z: 15.5, c: [0.32, 0.36, 0.46], r: 7.5, i: 0.75 }, // Westgang
-        { x: 25.0, z: 15.5, c: [0.32, 0.36, 0.46], r: 7.5, i: 0.75 }, // Ostgang
+        { x: 8.5, z: 8.5, c: [0.72, 0.44, 0.18], r: 7.5, i: 1.25 }, // Ziegelraum NW
+        { x: 38.5, z: 8.5, c: [0.42, 0.52, 0.68], r: 7.5, i: 1.05 }, // Metallraum NO
+        { x: 8.5, z: 38.5, c: [0.68, 0.42, 0.18], r: 7.5, i: 1.2 }, // Tech-Raum SW
+        { x: 38.5, z: 38.5, c: [0.70, 0.50, 0.24], r: 7.5, i: 1.15 }, // Hof SO
+        { x: 23.5, z: 8.0, c: [0.44, 0.56, 0.70], r: 7.0, i: 1.05 }, // Nordhalle
+        { x: 23.5, z: 39.0, c: [0.44, 0.56, 0.70], r: 7.0, i: 1.05 }, // Südhalle
+        { x: 23.5, z: 23.5, c: [0.44, 0.52, 0.66], r: 7.5, i: 1.15 }, // Bunker
+        { x: 23.5, z: 2.5, c: [0.30, 0.34, 0.44], r: 8.0, i: 0.75 }, // Nordring
+        { x: 23.5, z: 45.5, c: [0.30, 0.34, 0.44], r: 8.0, i: 0.75 }, // Südring
+        { x: 2.5, z: 23.5, c: [0.32, 0.36, 0.46], r: 8.0, i: 0.75 }, // Westring
+        { x: 45.5, z: 24.0, c: [0.32, 0.36, 0.46], r: 8.0, i: 0.75 }, // Ostring
+        { x: 13.5, z: 23.5, c: [0.34, 0.38, 0.48], r: 7.0, i: 0.7 }, // Westgang
+        { x: 34.5, z: 23.5, c: [0.34, 0.38, 0.48], r: 7.0, i: 0.7 }, // Ostgang
       ];
       for (const lamp of lamps) addLight(lamp.x, lamp.z, lamp.r, lamp.c, lamp.i);
 
@@ -3568,8 +3683,11 @@ kbd {
 
       const dirX = Math.cos(cam.yaw);
       const dirZ = Math.sin(cam.yaw);
-      const planeX = -Math.sin(cam.yaw) * this.planeLen;
-      const planeZ = Math.cos(cam.yaw) * this.planeLen;
+      // Zielen zoomt heran: kleineres Sichtfeld = längere Bildebene.
+      const zoom = view.aim ? CONFIG.AIM.FOV_FACTOR : 1;
+      const planeLen = this.planeLen * zoom;
+      const planeX = -Math.sin(cam.yaw) * planeLen;
+      const planeZ = Math.cos(cam.yaw) * planeLen;
 
       // Horizont verschiebt sich mit Blickneigung, Lauf-Wippen und Wackeln.
       // positive Blickneigung = nach oben schauen: der Horizont wandert nach unten.
@@ -4144,11 +4262,14 @@ kbd {
       const recoil = view.recoil || 0;
       const slide = Math.max(0, Math.min(1, view.slide || 0));
 
-      // Waffe leicht gedreht in der Hand - wirkt natuerlicher als senkrecht.
-      const rot = (-20 * Math.PI) / 180;
-      const scale = Math.min(w, h) / (view.touchMode ? 520 : 500);
-      const baseX = (view.touchMode ? w * 0.60 : w * 0.74) + bobX - recoil * 0.2;
-      const baseY = h + 12 + bobY + recoil * 1.1 - (view.touchMode ? h * 0.09 : 0);
+      // Beim Zielen wandert die Waffe in die Bildmitte und wird aufgerichtet.
+      const aim = view.aim === true;
+      const rot = ((aim ? -4 : -20) * Math.PI) / 180;
+      const scale = (Math.min(w, h) / (view.touchMode ? 520 : 500)) * (aim ? 1.06 : 1);
+      const restX = view.touchMode ? w * 0.6 : w * 0.74;
+      const baseX = (aim ? w * 0.5 - 4 : restX) + bobX * (aim ? 0.4 : 1) - recoil * 0.2;
+      const baseY =
+        h + 12 + bobY + recoil * 1.1 - (view.touchMode ? h * 0.09 : 0) - (aim ? h * 0.07 : 0);
 
       ctx.save();
       ctx.translate(baseX, baseY);
@@ -4633,7 +4754,8 @@ kbd {
 
       // --- Gesundheit ------------------------------------------------------
       const hp = Math.max(0, Math.round(you.hp || 0));
-      const ratio = Math.max(0, Math.min(1, hp / 100));
+      const maxHp = (window.ARENA && window.ARENA.CONFIG ? window.ARENA.CONFIG.PLAYER.maxHealth : 200);
+      const ratio = Math.max(0, Math.min(1, hp / maxHp));
       if (hp !== this.lastHpRatio) {
         this.el.hpValue.textContent = String(hp);
         this.el.hpBar.style.width = `${ratio * 100}%`;
@@ -4789,6 +4911,14 @@ kbd {
         el.classList.add('fade');
         setTimeout(() => el.remove(), 450);
       }, 5200);
+    }
+
+    /** Fadenkreuz beim Zielen enger/heller machen. */
+    setAiming(active) {
+      const on = active === true;
+      if (on === this.aimingState) return;
+      this.aimingState = on;
+      if (this.el.crosshair) this.el.crosshair.classList.toggle('aiming', on);
     }
 
     setRespawnKiller(name) {
@@ -5198,6 +5328,7 @@ kbd {
             pitch: this.input.pitch,
             fire: false,
             sprint: false,
+            aim: this.input.aiming === true,
             weapon: this.localWeapon,
           });
         }
@@ -5543,6 +5674,7 @@ kbd {
       }
 
       this.sendInputIfDue(dt);
+      this.hud.setAiming(this.input.aiming === true);
       this.render(dt, now);
       this.trackFrameRate(dt, now);
     }
@@ -5578,7 +5710,13 @@ kbd {
       const state = this.input.getState();
       stepMovement(
         self,
-        { forward: state.forward, strafe: state.strafe, sprint: state.sprint, yaw: state.yaw },
+        {
+          forward: state.forward,
+          strafe: state.strafe,
+          sprint: state.sprint,
+          aim: state.aim === true,
+          yaw: state.yaw,
+        },
         dt,
         MAP,
         CONFIG
@@ -5657,6 +5795,7 @@ kbd {
         pitch: round3(state.pitch),
         fire: state.fire,
         sprint: state.sprint,
+        aim: state.aim === true,
         weapon: this.localWeapon,
       });
     }
@@ -5723,6 +5862,7 @@ kbd {
         shake: this.shake,
         particles: this.particles ? this.particles.items : null,
         selfId: this.selfId,
+        aim: this.input.aiming === true,
         touchMode: this.input.touchMode,
       });
     }
@@ -6018,6 +6158,7 @@ kbd {
   input.bindTouchButtons({
     fire: document.getElementById('btnFire'),
     reload: document.getElementById('btnReload'),
+    aim: document.getElementById('btnAim'),
     weapons: Array.from(document.querySelectorAll('#touchLayer .wbtn')),
   });
 

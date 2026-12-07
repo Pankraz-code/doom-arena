@@ -12,8 +12,8 @@ const MAP = require('../shared/map.js');
 const CONFIG = require('../shared/config.js');
 
 test('Karte ist rechteckig und alle Zeilen haben dieselbe Länge', () => {
-  assert.strictEqual(MAP.HEIGHT, 32);
-  assert.strictEqual(MAP.WIDTH, 32);
+  assert.strictEqual(MAP.HEIGHT, 48);
+  assert.strictEqual(MAP.WIDTH, 48);
   for (const row of MAP.GRID) {
     assert.strictEqual(row.length, MAP.WIDTH);
   }

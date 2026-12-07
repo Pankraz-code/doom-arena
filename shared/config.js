@@ -45,7 +45,8 @@
       sprintSpeed: 4.3,
       acceleration: 26, // Annäherung an Zielgeschwindigkeit
       friction: 14,
-      maxHealth: 100,
+      maxHealth: 200, // 200 statt 100 Leben – längere Feuergefechte
+      aimSpeedFactor: 0.5, // Tempo beim Zielen (Rechtsklick/Maus oder Touch-Zielknopf)
       maxPitch: 1.15, // volle Blickneigung nach oben/unten (nur Optik; Treffer zählen horizontal)
       maxNameLength: 14,
     },
@@ -61,17 +62,23 @@
     // --- Rendering ----------------------------------------------------------
     FOV_DEG: 78,
     RENDER_COLUMNS: 620, // Raycasting-Auflösung (wird hochskaliert)
-    MAX_VIEW_DISTANCE: 26,
+    MAX_VIEW_DISTANCE: 30, // größere Karte: etwas weitere Sicht
+
+    // --- Zielen (Kimme und Korn) -------------------------------------------
+    AIM: {
+      FOV_FACTOR: 0.68, // Sichtfeld beim Zielen (kleiner = stärkerer Zoom)
+      SPREAD_FACTOR: 0.42, // Streuung beim Zielen (kleiner = präziser)
+    },
 
     // --- Bots (Server-KI) ---------------------------------------------------
-    BOTS: 3, // Anzahl Bots, die der Server selbst ins Spiel setzt (0 = aus)
+    BOTS: 4, // Anzahl Bots, die der Server selbst ins Spiel setzt (0 = aus)
     BOT_NAMES: [
       'Ravager', 'Nova', 'Bishop', 'Havoc', 'Ripley', 'Vex', 'Slayer', 'Kilo',
     ],
 
     // --- Loot (Drops beim Tod) ----------------------------------------------
     LOOT: {
-      MEDKIT_HEAL: 40, // Heilung durch ein Medkit
+      MEDKIT_HEAL: 60, // Heilung durch ein Medkit (bei 200 HP)
       LIFETIME_MS: 30000, // so lange bleibt ein Drop liegen
       AMMO_CHANCE: 0.85, // Chance auf zusätzliche Munition im Drop
       MAX: 24, // Obergrenze gleichzeitig liegender Drops

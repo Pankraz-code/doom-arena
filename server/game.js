@@ -134,7 +134,7 @@ class Game {
       deaths: 0,
 
       // Netzwerk
-      input: { forward: 0, strafe: 0, yaw: 0, sprint: false, fire: false, weapon: 0 },
+      input: { forward: 0, strafe: 0, yaw: 0, sprint: false, fire: false, aim: false, weapon: 0 },
       lastSeq: 0,
       rtt: 0,
 
@@ -230,6 +230,8 @@ class Game {
     player.input.strafe = clamp(finiteOr(msg.strafe, 0), -1, 1);
     player.input.sprint = msg.sprint === true;
     player.input.fire = msg.fire === true;
+    // Zielen (Rechtsklick/Maus oder Touch-Zielknopf) – reduziert die Streuung.
+    player.input.aim = msg.aim === true;
 
     const yaw = finiteOr(msg.yaw, player.yaw);
     player.input.yaw = normalizeAngle(yaw);
@@ -406,8 +408,11 @@ class Game {
     /** Schaden pro getroffenem Spieler sammeln (Schrot = ein Trefferbericht). */
     const damageByTarget = new Map();
 
+    // Beim Zielen streut die Waffe deutlich weniger.
+    const spreadScale = player.input.aim ? CONFIG.AIM.SPREAD_FACTOR : 1;
+
     for (let pellet = 0; pellet < weapon.pellets; pellet++) {
-      const spread = (Math.random() - 0.5) * 2 * weapon.spread;
+      const spread = (Math.random() - 0.5) * 2 * weapon.spread * spreadScale;
       const angle = player.yaw + spread;
       const dx = Math.cos(angle);
       const dz = Math.sin(angle);

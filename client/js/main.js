@@ -225,6 +225,7 @@
   input.bindTouchButtons({
     fire: document.getElementById('btnFire'),
     reload: document.getElementById('btnReload'),
+    aim: document.getElementById('btnAim'),
     weapons: Array.from(document.querySelectorAll('#touchLayer .wbtn')),
   });
 

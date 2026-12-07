@@ -451,6 +451,20 @@ body {
   background: #ff5252;
 }
 
+/* Beim Zielen (Rechtsklick/ZIEL) wird das Fadenkreuz enger und warm eingefärbt. */
+.crosshair.aiming {
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  transition: width 90ms ease, height 90ms ease, margin 90ms ease;
+}
+
+.crosshair.aiming::before,
+.crosshair.aiming::after {
+  background: #ffb066;
+  box-shadow: 0 0 4px rgba(255, 140, 60, 0.8);
+}
+
 .hitmarker {
   position: absolute;
   top: 50%;
@@ -709,6 +723,17 @@ body {
 .touch-btn.small {
   width: 52px;
   height: 40px;
+}
+
+.touch-btn.aim {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  background: radial-gradient(circle at 40% 35%, rgba(90, 190, 255, 0.42), rgba(18, 58, 105, 0.55));
+  border: 2px solid rgba(140, 210, 255, 0.65);
 }
 
 .touch-btn.fire {

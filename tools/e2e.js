@@ -174,6 +174,22 @@ async function join(page, name) {
       return delta;
     });
 
+    // Rechtsklick = zielen (Zoom + engeres Fadenkreuz)
+    results.rightClickAim = await desktop.evaluate(async () => {
+      const canvas = document.getElementById('scene');
+      const input = window.DOOM_ARENA.input;
+      canvas.dispatchEvent(new MouseEvent('mousedown', { button: 2, bubbles: true }));
+      await new Promise((r) => setTimeout(r, 220));
+      const down = {
+        aiming: input.aiming,
+        stateAim: input.getState().aim,
+        crosshair: document.getElementById('crosshair').classList.contains('aiming'),
+      };
+      window.dispatchEvent(new MouseEvent('mouseup', { button: 2, bubbles: true }));
+      await new Promise((r) => setTimeout(r, 200));
+      return { down, afterUp: { aiming: input.aiming, crosshair: document.getElementById('crosshair').classList.contains('aiming') } };
+    });
+
     // Waffenwechsel 1/2/3
     await desktop.keyboard.press('Digit2');
     await sleep(300);
@@ -251,6 +267,22 @@ async function join(page, name) {
       zone.dispatchEvent(new PointerEvent('pointerup', opts(r.left + 230)));
       await new Promise((res) => setTimeout(res, 60));
       return { delta: window.DOOM_ARENA.input.yaw - yaw0 };
+    });
+
+    // Zielknopf (halten = zielen)
+    results.touchAim = await mobile.evaluate(async () => {
+      const btn = document.getElementById('btnAim');
+      const r = btn.getBoundingClientRect();
+      const opts = { bubbles: true, pointerId: 21, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+      btn.dispatchEvent(new PointerEvent('pointerdown', opts));
+      await new Promise((res) => setTimeout(res, 200));
+      const pressed = {
+        aiming: window.DOOM_ARENA.input.aiming,
+        crosshair: document.getElementById('crosshair').classList.contains('aiming'),
+      };
+      btn.dispatchEvent(new PointerEvent('pointerup', opts));
+      await new Promise((res) => setTimeout(res, 200));
+      return { pressed, released: !window.DOOM_ARENA.input.aiming };
     });
 
     // Feuer-Button
@@ -364,6 +396,12 @@ async function join(page, name) {
     results.weaponAfter3?.local !== 2 ||
     results.muzzleFlash !== true ||
     !(Math.abs(results.mouseLook) > 0.1) ||
+    results.rightClickAim?.down?.aiming !== true ||
+    results.rightClickAim?.down?.stateAim !== true ||
+    results.rightClickAim?.down?.crosshair !== true ||
+    results.rightClickAim?.afterUp?.aiming !== false ||
+    results.touchAim?.pressed?.aiming !== true ||
+    results.touchAim?.released !== true ||
     results.audio?.ready !== true ||
     !results.touchUi?.touchVisible ||
     !(results.joystick?.forward > 0.5) ||

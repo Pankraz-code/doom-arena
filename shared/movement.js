@@ -41,7 +41,13 @@
       wishZ /= wishLen;
     }
 
-    const speed = input.sprint ? P.sprintSpeed : P.walkSpeed;
+    // Beim Zielen wird langsamer gegangen (Sprint ist dann aus).
+    const aiming = input.aim === true;
+    const speed = aiming
+      ? P.walkSpeed * (P.aimSpeedFactor == null ? 0.5 : P.aimSpeedFactor)
+      : input.sprint
+        ? P.sprintSpeed
+        : P.walkSpeed;
     const targetVx = wishX * speed;
     const targetVz = wishZ * speed;
 

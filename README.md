@@ -41,9 +41,13 @@ Render ist der Rechner, auf dem die Runde tatsächlich läuft.
 **Spiel**
 
 - Deathmatch, jeder gegen jeden, bis zu **12 Spieler**, Punkte für Abschüsse
+- **200 Leben** pro Spieler – längere Feuergefechte statt One-Shot-Kills
+- **Zielen (Kimme und Korn)**: Rechtsklick auf dem Desktop, `ZIEL`-Knopf auf Touch –
+  Zoom, engere Streuung, ruhigeres Tempo
 - **Tod → Namen-Menü**: Wer erledigt wird, landet sofort wieder in der Namensauswahl und steigt mit
   **WIEDER EINSTEIGEN** am weitesten entfernten Spawnpunkt wieder ein – Punkte und Statistik bleiben
-- **Karte mit fünf Räumen**, Verbindungsgängen, Säulen als Deckung und Zentralbunker (32 × 32 Zellen)
+- **Große Karte (48 × 48 Zellen)**: vier Eckräume, zwei Hallen, Zentralbunker mit vier Türen,
+  durchgehender Außenring, Zwischenwände mit Durchbrüchen und Säulen als Deckung
 - **Drei Waffen** mit eigenem Munitionssystem, Nachladezeiten und HUD-Symbol
 - **Munitionskisten** auf der Karte (Respawn alle 12 Sekunden)
 - **Bots**: Der Server setzt 3 eigene Gegner ins Spiel (KI mit Anvisieren, Ausweichen,
@@ -53,7 +57,7 @@ Render ist der Rechner, auf dem die Runde tatsächlich läuft.
   einfach darüberlaufen zum Aufsammeln
 - **Sichtbare Schüsse**: Schüsse anderer Spieler und Bots zeigen Mündungsfeuer und eine
   Leuchtspur bis zum Einschlag (mit korrekter Wandverdeckung)
-- HUD mit Gesundheit, Munition, aktueller Waffe, Score-Liste, Killfeed, Ping und Respawn-Countdown
+- HUD mit Gesundheit (bis 200), Munition, aktueller Waffe, Score-Liste (nur echte Spieler), Killfeed und Ping
 - Gegner als **sichtbare Figuren mit Namensschild und Lebensbalken** über dem Kopf
 - Sounds komplett per **Web Audio API** synthetisiert (Schüsse, Treffer, Nachladen, Pickup, Respawn)
 - Mündungsfeuer, Rückstoß, Treffer-Marker, Bildschirm-Rot bei Schaden
@@ -182,6 +186,7 @@ senkrecht.
 | `1` `2` `3` | Waffe wechseln (Pistole / Sturmgewehr / Schrotflinte) |
 | `R` | Nachladen |
 | `Shift` | Sprinten |
+| `Rechtsklick` | **Zielen** (Zoom, weniger Streuung, halbes Tempo) |
 | `Maus-Klick` | Zeiger sperren → Maus wird zum Umsehen, linke Taste feuert |
 | `Esc` | Zeigersperre lösen |
 
@@ -192,6 +197,7 @@ senkrecht.
 | Joystick unten links | Laufen |
 | Wischen auf der rechten Bildschirmhälfte | Umsehen |
 | `FEUER` unten rechts | Schießen |
+| `ZIEL` unten rechts (halten) | Zielen (Zoom) |
 | Buttons mit Waffensymbolen | Waffe wechseln |
 | `R` | Nachladen |
 | 🔇 / 📱 oben | Ton an/aus, Steuerung umschalten |
@@ -237,10 +243,12 @@ Jeder Spieler besitzt alle drei Waffen gleichzeitig.
   Anderer Name = neuer Spieler. Bots respawnen weiterhin von selbst; wer tot im Menü bleibt, gibt
   den Platz nach 3 Minuten frei.
 - **Spawn-Schutz:** 0,7 Sekunden Unverwundbarkeit nach dem Respawn.
-- **Karte:** 32 × 32 Zellen, vier Eckräume (Ziegel, Metall, Tech, Hof), Zentralbunker mit vier Türen,
-  durchgehende Gänge, Säulen und Ecken als Deckung. Wandtypen: Stein, Metall, Tech, Ziegel.
+- **Karte:** 48 × 48 Zellen (rund 2,3× so groß wie vorher): vier Eckräume (Ziegel, Metall, Tech, Hof),
+  zwei Hallen im Norden und Süden, Zentralbunker mit vier Türen und Innenpfeiler, ein durchgehender
+  Außenring als Schnellweg, Zwischenwände mit Durchbrüchen, Säulen und Ecken als Deckung.
+  Wandtypen: Stein, Metall, Tech, Ziegel. 22 Spawnpunkte, 14 Munitionskisten.
   Ein Test stellt sicher, dass die Karte geschlossen, vollständig erreichbar und jeder Spawnpunkt frei ist.
-- **Sicht:** Raycasting mit Sichtweite 26 Zellen, Distanznebel und perspektivisch texturiertem
+- **Sicht:** Raycasting mit Sichtweite 30 Zellen, Distanznebel und perspektivisch texturiertem
   Boden und Decke.
 
 ---
