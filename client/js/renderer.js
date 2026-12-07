@@ -754,9 +754,10 @@
         const label = p.name || 'Gegner';
         const nameFont = ctx.font;
         const badgeFont = `700 ${Math.round(10 * dpr)}px system-ui, sans-serif`;
+        // Badge: "BOT" bei nahen Bots, "SCHUTZ" bei Spawn-Schutz
+        const badgeText = nearBot ? 'BOT' : p.protected ? 'SCHUTZ' : '';
         ctx.font = badgeFont;
-        const badgeText = 'BOT';
-        const badgeW = nearBot ? ctx.measureText(badgeText).width + 8 * dpr : 0;
+        const badgeW = badgeText ? ctx.measureText(badgeText).width + 8 * dpr : 0;
         ctx.font = nameFont;
 
         const textW = ctx.measureText(label).width;
@@ -767,17 +768,25 @@
         const boxY = screenY - boxH - 9 * dpr;
         const radius = Math.min(6 * dpr, boxH / 2);
 
-        // Hintergrund mit abgerundeten Ecken (bei nahen Bots orange markiert)
-        ctx.fillStyle = nearBot ? 'rgba(38,20,6,0.88)' : 'rgba(6,9,13,0.78)';
+        // Hintergrund mit abgerundeten Ecken (nahe Bots orange, Schutz cyan)
+        ctx.fillStyle = nearBot
+          ? 'rgba(38,20,6,0.88)'
+          : p.protected
+            ? 'rgba(6,26,34,0.88)'
+            : 'rgba(6,9,13,0.78)';
         ctx.beginPath();
         if (ctx.roundRect) ctx.roundRect(boxX, boxY, boxW, boxH, radius);
         else ctx.rect(boxX, boxY, boxW, boxH);
         ctx.fill();
-        ctx.strokeStyle = nearBot ? 'rgba(255,154,77,0.95)' : 'rgba(255,255,255,0.14)';
-        ctx.lineWidth = nearBot ? dpr * 1.6 : dpr;
+        ctx.strokeStyle = nearBot
+          ? 'rgba(255,154,77,0.95)'
+          : p.protected
+            ? 'rgba(90,200,255,0.9)'
+            : 'rgba(255,255,255,0.14)';
+        ctx.lineWidth = nearBot || p.protected ? dpr * 1.6 : dpr;
         ctx.stroke();
 
-        // "BOT"-Badge und Pfeil über dem Kopf
+        // Badge (BOT / SCHUTZ) und Pfeil über dem Kopf bei nahen Bots
         if (nearBot) {
           const pulse = 0.65 + 0.35 * Math.sin((view.time || 0) * 6);
           ctx.fillStyle = `rgba(255,154,77,${0.95 * pulse})`;
@@ -787,13 +796,13 @@
           ctx.lineTo(screenX, boxY - 2 * dpr);
           ctx.closePath();
           ctx.fill();
+        }
 
+        ctx.textAlign = 'left';
+        if (badgeText) {
           ctx.font = badgeFont;
-          ctx.textAlign = 'left';
-          ctx.fillStyle = '#ffb066';
+          ctx.fillStyle = nearBot ? '#ffb066' : '#7fd4ff';
           ctx.fillText(badgeText, boxX + padX, boxY + boxH / 2 + dpr * 0.5);
-          ctx.textAlign = 'center';
-          ctx.font = nameFont;
         }
 
         // Lebensbalken (Bots haben nur 50 HP, deshalb eigener Maximalwert)
@@ -805,8 +814,10 @@
         ctx.fillStyle = hpRatio > 0.5 ? '#5bd66a' : hpRatio > 0.22 ? '#e8c14a' : '#e04b3a';
         ctx.fillRect(boxX, boxY + boxH, boxW * hpRatio, barH);
 
+        ctx.font = nameFont;
         ctx.fillStyle = p.color || '#ffffff';
-        ctx.fillText(label, screenX + badgeW / 2, boxY + boxH / 2 + dpr * 0.5);
+        ctx.fillText(label, boxX + padX + badgeW, boxY + boxH / 2 + dpr * 0.5);
+        ctx.textAlign = 'center';
       }
       ctx.globalAlpha = 1;
     }

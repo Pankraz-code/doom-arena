@@ -65,8 +65,18 @@
   let pendingName = '';
   /** true, wenn wir nach einem Tod über "WIEDER EINSTEIGEN" zurückkommen. */
   let rejoinPending = false;
+  /** Countdown bis der Wiedereinstieg nach dem Tod erlaubt ist. */
+  let respawnWaitTimer = null;
+
+  function clearRespawnWait() {
+    if (respawnWaitTimer) clearInterval(respawnWaitTimer);
+    respawnWaitTimer = null;
+  }
 
   function connect() {
+    // Während der Wartezeit nach dem Tod (COUNTDOWN im Menü) gesperrt.
+    if (rejoinPending && joinBtn.disabled) return;
+
     const name = (nameInput.value || '').trim().slice(0, CONFIG.PLAYER.maxNameLength);
     pendingName = name || 'Spieler';
 
@@ -110,18 +120,34 @@
   function handleDeath(killerName) {
     rejoinPending = true;
     hud.showMenu();
-    hud.setMenuStatus(
-      killerName
-        ? `${killerName} hat dich erledigt – Namen wählen und wieder einsteigen`
-        : 'Du bist ausgeschaltet – Namen wählen und wieder einsteigen'
-    );
+    clearRespawnWait();
+
+    // Kleine Reserve, damit der Server die 15 s sicher als abgelaufen sieht.
+    const waitMs = (CONFIG.RESPAWN_DELAY_MS || 0) + 400;
+    const startedAt = performance.now();
+    const prefix = killerName ? `${killerName} hat dich erledigt` : 'Du bist ausgeschaltet';
+
     joinBtn.textContent = 'WIEDER EINSTEIGEN';
-    joinBtn.disabled = false;
+    joinBtn.disabled = true;
+
+    const tick = () => {
+      const left = Math.max(0, waitMs - (performance.now() - startedAt));
+      if (left > 0) {
+        hud.setMenuStatus(`${prefix} – Wiedereinstieg in ${Math.ceil(left / 1000)} s`);
+      } else {
+        clearRespawnWait();
+        joinBtn.disabled = false;
+        hud.setMenuStatus(`${prefix} – jetzt wieder einsteigen`);
+      }
+    };
+    tick();
+    respawnWaitTimer = setInterval(tick, 250);
   }
 
   /** Nachrichten, die den Verbindungsaufbau betreffen, hier abfangen. */
   function handleServerMessage(msg) {
     if (msg.t === 'respawned') {
+      clearRespawnWait();
       rejoinPending = false;
       joinBtn.disabled = false;
       joinBtn.textContent = 'SPIELEN';
@@ -141,6 +167,7 @@
       hud.setMenuStatus('');
       hud.showGame();
       joinBtn.textContent = 'SPIELEN';
+      clearRespawnWait();
       rejoinPending = false;
       game.start(msg.id, msg.name, msg.color);
       hud.setPing(null);
@@ -198,6 +225,7 @@
     net.disconnect();
     game.stop();
     hud.showMenu();
+    clearRespawnWait();
     rejoinPending = false;
     joinBtn.textContent = 'SPIELEN';
     joinBtn.disabled = false;

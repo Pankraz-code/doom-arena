@@ -44,6 +44,7 @@
         playerCount: document.getElementById('playerCount'),
         killfeed: document.getElementById('killfeed'),
         crosshair: document.getElementById('crosshair'),
+        damageDirection: document.getElementById('damageDirection'),
         hitmarker: document.getElementById('hitmarker'),
         damageFlash: document.getElementById('damageFlash'),
         toastArea: document.getElementById('toastArea'),
@@ -316,6 +317,21 @@
       if (on === this.aimingState) return;
       this.aimingState = on;
       if (this.el.crosshair) this.el.crosshair.classList.toggle('aiming', on);
+    }
+
+    /**
+     * Zeigt an, aus welcher Richtung der Treffer kam.
+     * @param {number} angleDeg 0 = von vorne, 90 = von rechts, 180 = von hinten
+     */
+    showDamageFrom(angleDeg) {
+      const el = this.el.damageDirection;
+      if (!el) return;
+      const value = Number.isFinite(angleDeg) ? angleDeg : 0;
+      const arc = el.firstElementChild;
+      if (arc) arc.style.transform = `rotate(${value.toFixed(1)}deg)`;
+      el.classList.add('show');
+      clearTimeout(this.damageDirTimer);
+      this.damageDirTimer = setTimeout(() => el.classList.remove('show'), 950);
     }
 
     setRespawnKiller(name) {

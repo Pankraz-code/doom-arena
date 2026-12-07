@@ -44,8 +44,11 @@ Render ist der Rechner, auf dem die Runde tatsächlich läuft.
 - **200 Leben** pro Spieler – längere Feuergefechte statt One-Shot-Kills
 - **Zielen (Kimme und Korn)**: Rechtsklick auf dem Desktop, `ZIEL`-Knopf auf Touch –
   Zoom, engere Streuung, ruhigeres Tempo
-- **Tod → Namen-Menü**: Wer erledigt wird, landet sofort wieder in der Namensauswahl und steigt mit
-  **WIEDER EINSTEIGEN** am weitesten entfernten Spawnpunkt wieder ein – Punkte und Statistik bleiben
+- **Tod → Namen-Menü**: Wer erledigt wird, landet sofort wieder in der Namensauswahl; nach **15 Sekunden**
+  Wartezeit (Countdown) geht **WIEDER EINSTEIGEN** und man ist wieder dabei – Punkte und Statistik bleiben
+- **Trefferrichtung**: Bei jedem Treffer zeigt ein roter Bogen um das Fadenkreuz, aus welcher Richtung
+  geschossen wurde (vorne/hinten/links/rechts)
+- **15 Sekunden Spawn-Schutz** nach dem Einsteigen – geschützte Spieler tragen ein SCHUTZ-Badge
 - **Große Karte (48 × 48 Zellen)**: vier Eckräume, zwei Hallen, Zentralbunker mit vier Türen,
   durchgehender Außenring, Zwischenwände mit Durchbrüchen und Säulen als Deckung
 - **Drei Waffen** mit eigenem Munitionssystem, Nachladezeiten und HUD-Symbol
@@ -238,11 +241,13 @@ Jeder Spieler besitzt alle drei Waffen gleichzeitig.
 
 - **Modus:** Deathmatch, keine Teams, keine Zeitbegrenzung. Ein Abschuss = 1 Punkt.
 - **Tod:** Bei 0 HP endet die Runde sofort und die Seite springt zurück ins Namen-Menü; dort steht,
-  wer einen erledigt hat. **WIEDER EINSTEIGEN** (gleicher Name) holt denselben Spieler samt Punkten
-  zurück: volle Gesundheit, Pistole, volle Munition, Spawnpunkt mit maximalem Abstand zu Gegnern.
-  Anderer Name = neuer Spieler. Bots respawnen weiterhin von selbst; wer tot im Menü bleibt, gibt
-  den Platz nach 3 Minuten frei.
-- **Spawn-Schutz:** 0,7 Sekunden Unverwundbarkeit nach dem Respawn.
+  wer einen erledigt hat, und ein **Countdown von 15 Sekunden** läuft. Erst danach lässt sich
+  **WIEDER EINSTEIGEN** (gleicher Name) drücken; der Server prüft die Wartezeit ebenfalls und holt
+  denselben Spieler samt Punkten zurück: volle Gesundheit, Pistole, volle Munition, Spawnpunkt mit
+  maximalem Abstand zu Gegnern. Anderer Name = neuer Spieler. Bots respawnen nach 3 Sekunden;
+  wer tot im Menü bleibt, gibt den Platz nach 3 Minuten frei.
+- **Spawn-Schutz:** 15 Sekunden Unverwundbarkeit nach dem Einsteigen (Badge SCHUTZ über dem Kopf).
+- **Trefferrichtung:** Ein roter Bogen um das Fadenkreuz zeigt für etwa 1 Sekunde, woher der Treffer kam.
 - **Karte:** 48 × 48 Zellen (rund 2,3× so groß wie vorher): vier Eckräume (Ziegel, Metall, Tech, Hof),
   zwei Hallen im Norden und Süden, Zentralbunker mit vier Türen und Innenpfeiler, ein durchgehender
   Außenring als Schnellweg, Zwischenwände mit Durchbrüchen, Säulen und Ecken als Deckung.

@@ -357,6 +357,25 @@ async function join(page, name) {
     await sleep(300);
     await mobile.screenshot({ path: path.join(OUT_DIR, 'screenshot-mobile.png') });
 
+    // Trefferrichtung: Schuss von hinten rechts (Bot) → Bogen muss zeigen
+    results.damageDirection = await desktop.evaluate(async () => {
+      const g = window.DOOM_ARENA.game;
+      const bot = [...g.players.values()].find((p) => p.bot === true && p.buffer.length);
+      if (!bot) return { error: 'kein Bot' };
+      const pos = bot.buffer[bot.buffer.length - 1];
+      g.onMessage({ t: 'damaged', from: bot.id, fromName: bot.name, dmg: 12, hp: 180 });
+      await new Promise((r) => setTimeout(r, 120));
+      const el = document.getElementById('damageDirection');
+      const arc = el.firstElementChild;
+      return {
+        shown: el.classList.contains('show'),
+        transform: arc ? arc.style.transform : '',
+        expectedAngle: Math.round(
+          ((Math.atan2(pos.z - g.self.z, pos.x - g.self.x) - g.self.yaw) * 180) / Math.PI
+        ),
+      };
+    });
+
     // Tod: die Kill-Nachricht des Servers muss ins Namen-Menü führen.
     await desktop.bringToFront();
     await desktop.evaluate(() => {
@@ -375,7 +394,10 @@ async function join(page, name) {
       menuVisible: !document.getElementById('menu').classList.contains('hidden'),
       running: window.DOOM_ARENA.game.running,
       button: document.getElementById('joinBtn').textContent.trim(),
+      buttonDisabled: document.getElementById('joinBtn').disabled,
       status: document.getElementById('menuStatus').textContent.trim(),
+      waitSeconds: Math.round(window.DOOM_ARENA.CONFIG.RESPAWN_DELAY_MS / 1000),
+      spawnProtectionSeconds: Math.round(window.DOOM_ARENA.CONFIG.SPAWN_PROTECTION_MS / 1000),
     }));
     await desktop.screenshot({ path: path.join(OUT_DIR, 'screenshot-death-menu.png') });
 
@@ -426,6 +448,12 @@ async function join(page, name) {
     results.deathMenu?.menuVisible !== true ||
     results.deathMenu?.running !== false ||
     results.deathMenu?.button !== 'WIEDER EINSTEIGEN' ||
+    results.deathMenu?.buttonDisabled !== true ||
+    results.deathMenu?.waitSeconds !== 15 ||
+    results.deathMenu?.spawnProtectionSeconds !== 15 ||
+    !/Wiedereinstieg in \d+ s/.test(results.deathMenu?.status || '') ||
+    results.damageDirection?.shown !== true ||
+    !/rotate\(/.test(results.damageDirection?.transform || '') ||
     results.canvasNotEmpty < 100;
 
   console.log(failed ? '\nE2E: FEHLGESCHLAGEN' : '\nE2E: BESTANDEN');

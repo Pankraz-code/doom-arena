@@ -196,10 +196,21 @@
           }
           break;
         }
-        case 'damaged':
+        case 'damaged': {
           this.hud.flashDamage();
           this.audio.hurt();
+          // Richtung, aus der der Schuss kam (relativ zur eigenen Blickrichtung).
+          const attacker = this.players.get(msg.from);
+          const origin =
+            attacker && attacker.buffer && attacker.buffer.length > 0
+              ? attacker.buffer[attacker.buffer.length - 1]
+              : null;
+          if (origin && this.self) {
+            const angle = Math.atan2(origin.z - this.self.z, origin.x - this.self.x) - this.self.yaw;
+            this.hud.showDamageFrom((angle * 180) / Math.PI);
+          }
           break;
+        }
         case 'kill': {
           this.hud.addKill(msg, this.selfId, this.players);
           const victimEntry = this.players.get(msg.victimId);
@@ -272,6 +283,7 @@
         entry.respawnIn = p.respawnIn;
         entry.bot = p.bot === true;
         entry.maxHp = p.maxHp || CONFIG.PLAYER.maxHealth;
+        entry.protected = p.protected === true;
 
         if (p.id === this.selfId) continue; // eigener Spieler: Prediction
 
@@ -582,6 +594,7 @@
           hp: entry.hp,
           maxHp: entry.maxHp,
           bot: entry.bot,
+          protected: entry.protected,
           alive: entry.alive,
           weapon: entry.weapon | 0,
           moving,

@@ -465,6 +465,33 @@ body {
   box-shadow: 0 0 4px rgba(255, 140, 60, 0.8);
 }
 
+/* Richtungsanzeige bei Treffern: Bogen rotiert um die Bildmitte. */
+.damage-direction {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+
+.damage-direction i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240px;
+  height: 240px;
+  margin: -120px 0 0 -120px;
+  border-radius: 50%;
+  border: 8px solid transparent;
+  border-top-color: rgba(255, 74, 62, 0.92);
+  box-shadow: 0 -2px 16px rgba(255, 60, 40, 0.55);
+  transition: transform 90ms ease-out;
+}
+
+.damage-direction.show {
+  opacity: 1;
+}
+
 .hitmarker {
   position: absolute;
   top: 50%;

@@ -621,3 +621,54 @@ test('Bots respawnen mit 50 Leben, Medkits heilen nicht darüber hinaus', () => 
   h.ticks(1);
   assert.strictEqual(bot.hp, CONFIG.BOT_HEALTH, 'Medkit heilt höchstens bis zum Bot-Maximum');
 });
+
+test('Spawnzeiten: 15 s Wartezeit, 15 s Schutz, Bots warten kürzer', () => {
+  assert.strictEqual(CONFIG.RESPAWN_DELAY_MS, 15000);
+  assert.strictEqual(CONFIG.SPAWN_PROTECTION_MS, 15000);
+  assert.ok(CONFIG.BOT_RESPAWN_MS < CONFIG.RESPAWN_DELAY_MS, 'Bots warten nicht 15 s');
+});
+
+test('Wartezeit nach dem Tod gilt auch serverseitig', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Ungeduldig');
+
+  h.game.killPlayer(p, null, 0, h.clock.now);
+  assert.strictEqual(h.game.handleRespawn(p), false, 'vor Ablauf der 15 s kein Wiedereinstieg');
+
+  h.advance(CONFIG.RESPAWN_DELAY_MS - 200);
+  assert.strictEqual(h.game.handleRespawn(p), false);
+
+  h.advance(300);
+  assert.strictEqual(h.game.handleRespawn(p), true);
+  assert.strictEqual(p.alive, true);
+});
+
+test('Nach dem Wiedereinstieg 15 Sekunden Spawn-Schutz', () => {
+  const h = createHarness();
+  const shooter = h.game.addPlayer('Killer');
+  const victim = h.game.addPlayer('Frisch');
+
+  h.game.killPlayer(victim, null, 0, h.clock.now);
+  h.advance(CONFIG.RESPAWN_DELAY_MS + 100);
+  assert.strictEqual(h.game.handleRespawn(victim), true);
+  assert.strictEqual(
+    victim.spawnProtectedUntil - h.clock.now,
+    CONFIG.SPAWN_PROTECTION_MS,
+    'Schutz dauert 15 s'
+  );
+
+  // Schuss direkt nach dem Einsteigen prallt ab (freie Sicht am Nordrand)
+  placePlayer(shooter, 5.5, 1.5, 0);
+  placePlayer(victim, 8.5, 1.5, Math.PI);
+  victim.history = [{ t: h.clock.now, x: 8.5, z: 1.5 }];
+  h.game.handleInput(shooter, { seq: 1, fire: true, yaw: 0 });
+  h.ticks(1);
+  assert.strictEqual(victim.hp, CONFIG.PLAYER.maxHealth, 'Schutz blockt den Schuss');
+
+  // Nach Ablauf des Schutzes zählt der Treffer
+  h.advance(CONFIG.SPAWN_PROTECTION_MS + 100);
+  victim.history = [{ t: h.clock.now, x: 8.5, z: 1.5 }];
+  h.game.handleInput(shooter, { seq: 2, fire: true, yaw: 0 });
+  h.ticks(1);
+  assert.ok(victim.hp < CONFIG.PLAYER.maxHealth, 'danach nimmt der Spieler Schaden');
+});

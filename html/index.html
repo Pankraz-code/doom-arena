@@ -482,6 +482,33 @@ body {
   box-shadow: 0 0 4px rgba(255, 140, 60, 0.8);
 }
 
+/* Richtungsanzeige bei Treffern: Bogen rotiert um die Bildmitte. */
+.damage-direction {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+
+.damage-direction i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 240px;
+  height: 240px;
+  margin: -120px 0 0 -120px;
+  border-radius: 50%;
+  border: 8px solid transparent;
+  border-top-color: rgba(255, 74, 62, 0.92);
+  box-shadow: 0 -2px 16px rgba(255, 60, 40, 0.55);
+  transition: transform 90ms ease-out;
+}
+
+.damage-direction.show {
+  opacity: 1;
+}
+
 .hitmarker {
   position: absolute;
   top: 50%;
@@ -1179,6 +1206,8 @@ kbd {
     <div id="crosshair" class="crosshair"></div>
     <div id="hitmarker" class="hitmarker"></div>
     <div id="damageFlash" class="damage-flash"></div>
+    <!-- zeigt beim Treffer, aus welcher Richtung geschossen wurde -->
+    <div id="damageDirection" class="damage-direction" aria-hidden="true"><i></i></div>
     <div id="toastArea" class="toast-area"></div>
 
     <div id="respawnOverlay" class="respawn-overlay hidden">
@@ -1330,13 +1359,14 @@ kbd {
       maxNameLength: 14,
     },
 
-    RESPAWN_DELAY_MS: 3000,
+    RESPAWN_DELAY_MS: 15000, // Wartezeit im Namen-Menü, bis "WIEDER EINSTEIGEN" geht
     // Menschen kommen nach dem Tod über das Menü zurück (Client schickt
     // "respawn"); Bots respawnen selbst. Wer tot im Menü bleibt, gibt den
     // Platz nach DEAD_TIMEOUT_MS wieder frei.
     RESPAWN_AUTO: false,
     DEAD_TIMEOUT_MS: 180000,
-    SPAWN_PROTECTION_MS: 700, // kurze Unverwundbarkeit nach dem Respawn
+    BOT_RESPAWN_MS: 3000, // Bots brauchen nicht so lange
+    SPAWN_PROTECTION_MS: 15000, // 15 s Unverwundbarkeit nach dem Einsteigen
 
     // --- Rendering ----------------------------------------------------------
     FOV_DEG: 78,
@@ -4143,9 +4173,10 @@ kbd {
         const label = p.name || 'Gegner';
         const nameFont = ctx.font;
         const badgeFont = `700 ${Math.round(10 * dpr)}px system-ui, sans-serif`;
+        // Badge: "BOT" bei nahen Bots, "SCHUTZ" bei Spawn-Schutz
+        const badgeText = nearBot ? 'BOT' : p.protected ? 'SCHUTZ' : '';
         ctx.font = badgeFont;
-        const badgeText = 'BOT';
-        const badgeW = nearBot ? ctx.measureText(badgeText).width + 8 * dpr : 0;
+        const badgeW = badgeText ? ctx.measureText(badgeText).width + 8 * dpr : 0;
         ctx.font = nameFont;
 
         const textW = ctx.measureText(label).width;
@@ -4156,17 +4187,25 @@ kbd {
         const boxY = screenY - boxH - 9 * dpr;
         const radius = Math.min(6 * dpr, boxH / 2);
 
-        // Hintergrund mit abgerundeten Ecken (bei nahen Bots orange markiert)
-        ctx.fillStyle = nearBot ? 'rgba(38,20,6,0.88)' : 'rgba(6,9,13,0.78)';
+        // Hintergrund mit abgerundeten Ecken (nahe Bots orange, Schutz cyan)
+        ctx.fillStyle = nearBot
+          ? 'rgba(38,20,6,0.88)'
+          : p.protected
+            ? 'rgba(6,26,34,0.88)'
+            : 'rgba(6,9,13,0.78)';
         ctx.beginPath();
         if (ctx.roundRect) ctx.roundRect(boxX, boxY, boxW, boxH, radius);
         else ctx.rect(boxX, boxY, boxW, boxH);
         ctx.fill();
-        ctx.strokeStyle = nearBot ? 'rgba(255,154,77,0.95)' : 'rgba(255,255,255,0.14)';
-        ctx.lineWidth = nearBot ? dpr * 1.6 : dpr;
+        ctx.strokeStyle = nearBot
+          ? 'rgba(255,154,77,0.95)'
+          : p.protected
+            ? 'rgba(90,200,255,0.9)'
+            : 'rgba(255,255,255,0.14)';
+        ctx.lineWidth = nearBot || p.protected ? dpr * 1.6 : dpr;
         ctx.stroke();
 
-        // "BOT"-Badge und Pfeil über dem Kopf
+        // Badge (BOT / SCHUTZ) und Pfeil über dem Kopf bei nahen Bots
         if (nearBot) {
           const pulse = 0.65 + 0.35 * Math.sin((view.time || 0) * 6);
           ctx.fillStyle = `rgba(255,154,77,${0.95 * pulse})`;
@@ -4176,13 +4215,13 @@ kbd {
           ctx.lineTo(screenX, boxY - 2 * dpr);
           ctx.closePath();
           ctx.fill();
+        }
 
+        ctx.textAlign = 'left';
+        if (badgeText) {
           ctx.font = badgeFont;
-          ctx.textAlign = 'left';
-          ctx.fillStyle = '#ffb066';
+          ctx.fillStyle = nearBot ? '#ffb066' : '#7fd4ff';
           ctx.fillText(badgeText, boxX + padX, boxY + boxH / 2 + dpr * 0.5);
-          ctx.textAlign = 'center';
-          ctx.font = nameFont;
         }
 
         // Lebensbalken (Bots haben nur 50 HP, deshalb eigener Maximalwert)
@@ -4194,8 +4233,10 @@ kbd {
         ctx.fillStyle = hpRatio > 0.5 ? '#5bd66a' : hpRatio > 0.22 ? '#e8c14a' : '#e04b3a';
         ctx.fillRect(boxX, boxY + boxH, boxW * hpRatio, barH);
 
+        ctx.font = nameFont;
         ctx.fillStyle = p.color || '#ffffff';
-        ctx.fillText(label, screenX + badgeW / 2, boxY + boxH / 2 + dpr * 0.5);
+        ctx.fillText(label, boxX + padX + badgeW, boxY + boxH / 2 + dpr * 0.5);
+        ctx.textAlign = 'center';
       }
       ctx.globalAlpha = 1;
     }
@@ -4676,6 +4717,7 @@ kbd {
         playerCount: document.getElementById('playerCount'),
         killfeed: document.getElementById('killfeed'),
         crosshair: document.getElementById('crosshair'),
+        damageDirection: document.getElementById('damageDirection'),
         hitmarker: document.getElementById('hitmarker'),
         damageFlash: document.getElementById('damageFlash'),
         toastArea: document.getElementById('toastArea'),
@@ -4948,6 +4990,21 @@ kbd {
       if (on === this.aimingState) return;
       this.aimingState = on;
       if (this.el.crosshair) this.el.crosshair.classList.toggle('aiming', on);
+    }
+
+    /**
+     * Zeigt an, aus welcher Richtung der Treffer kam.
+     * @param {number} angleDeg 0 = von vorne, 90 = von rechts, 180 = von hinten
+     */
+    showDamageFrom(angleDeg) {
+      const el = this.el.damageDirection;
+      if (!el) return;
+      const value = Number.isFinite(angleDeg) ? angleDeg : 0;
+      const arc = el.firstElementChild;
+      if (arc) arc.style.transform = `rotate(${value.toFixed(1)}deg)`;
+      el.classList.add('show');
+      clearTimeout(this.damageDirTimer);
+      this.damageDirTimer = setTimeout(() => el.classList.remove('show'), 950);
     }
 
     setRespawnKiller(name) {
@@ -5470,10 +5527,21 @@ kbd {
           }
           break;
         }
-        case 'damaged':
+        case 'damaged': {
           this.hud.flashDamage();
           this.audio.hurt();
+          // Richtung, aus der der Schuss kam (relativ zur eigenen Blickrichtung).
+          const attacker = this.players.get(msg.from);
+          const origin =
+            attacker && attacker.buffer && attacker.buffer.length > 0
+              ? attacker.buffer[attacker.buffer.length - 1]
+              : null;
+          if (origin && this.self) {
+            const angle = Math.atan2(origin.z - this.self.z, origin.x - this.self.x) - this.self.yaw;
+            this.hud.showDamageFrom((angle * 180) / Math.PI);
+          }
           break;
+        }
         case 'kill': {
           this.hud.addKill(msg, this.selfId, this.players);
           const victimEntry = this.players.get(msg.victimId);
@@ -5546,6 +5614,7 @@ kbd {
         entry.respawnIn = p.respawnIn;
         entry.bot = p.bot === true;
         entry.maxHp = p.maxHp || CONFIG.PLAYER.maxHealth;
+        entry.protected = p.protected === true;
 
         if (p.id === this.selfId) continue; // eigener Spieler: Prediction
 
@@ -5856,6 +5925,7 @@ kbd {
           hp: entry.hp,
           maxHp: entry.maxHp,
           bot: entry.bot,
+          protected: entry.protected,
           alive: entry.alive,
           weapon: entry.weapon | 0,
           moving,
@@ -6031,8 +6101,18 @@ kbd {
   let pendingName = '';
   /** true, wenn wir nach einem Tod über "WIEDER EINSTEIGEN" zurückkommen. */
   let rejoinPending = false;
+  /** Countdown bis der Wiedereinstieg nach dem Tod erlaubt ist. */
+  let respawnWaitTimer = null;
+
+  function clearRespawnWait() {
+    if (respawnWaitTimer) clearInterval(respawnWaitTimer);
+    respawnWaitTimer = null;
+  }
 
   function connect() {
+    // Während der Wartezeit nach dem Tod (COUNTDOWN im Menü) gesperrt.
+    if (rejoinPending && joinBtn.disabled) return;
+
     const name = (nameInput.value || '').trim().slice(0, CONFIG.PLAYER.maxNameLength);
     pendingName = name || 'Spieler';
 
@@ -6076,18 +6156,34 @@ kbd {
   function handleDeath(killerName) {
     rejoinPending = true;
     hud.showMenu();
-    hud.setMenuStatus(
-      killerName
-        ? `${killerName} hat dich erledigt – Namen wählen und wieder einsteigen`
-        : 'Du bist ausgeschaltet – Namen wählen und wieder einsteigen'
-    );
+    clearRespawnWait();
+
+    // Kleine Reserve, damit der Server die 15 s sicher als abgelaufen sieht.
+    const waitMs = (CONFIG.RESPAWN_DELAY_MS || 0) + 400;
+    const startedAt = performance.now();
+    const prefix = killerName ? `${killerName} hat dich erledigt` : 'Du bist ausgeschaltet';
+
     joinBtn.textContent = 'WIEDER EINSTEIGEN';
-    joinBtn.disabled = false;
+    joinBtn.disabled = true;
+
+    const tick = () => {
+      const left = Math.max(0, waitMs - (performance.now() - startedAt));
+      if (left > 0) {
+        hud.setMenuStatus(`${prefix} – Wiedereinstieg in ${Math.ceil(left / 1000)} s`);
+      } else {
+        clearRespawnWait();
+        joinBtn.disabled = false;
+        hud.setMenuStatus(`${prefix} – jetzt wieder einsteigen`);
+      }
+    };
+    tick();
+    respawnWaitTimer = setInterval(tick, 250);
   }
 
   /** Nachrichten, die den Verbindungsaufbau betreffen, hier abfangen. */
   function handleServerMessage(msg) {
     if (msg.t === 'respawned') {
+      clearRespawnWait();
       rejoinPending = false;
       joinBtn.disabled = false;
       joinBtn.textContent = 'SPIELEN';
@@ -6107,6 +6203,7 @@ kbd {
       hud.setMenuStatus('');
       hud.showGame();
       joinBtn.textContent = 'SPIELEN';
+      clearRespawnWait();
       rejoinPending = false;
       game.start(msg.id, msg.name, msg.color);
       hud.setPing(null);
@@ -6164,6 +6261,7 @@ kbd {
     net.disconnect();
     game.stop();
     hud.showMenu();
+    clearRespawnWait();
     rejoinPending = false;
     joinBtn.textContent = 'SPIELEN';
     joinBtn.disabled = false;

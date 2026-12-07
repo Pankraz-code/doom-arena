@@ -255,7 +255,10 @@ class Game {
    */
   handleRespawn(player) {
     if (!player || player.isBot || player.alive) return false;
-    this.respawn(player, this.clock());
+    const now = this.clock();
+    // Die Wartezeit gilt auch für Clients, die sich nicht an den Countdown halten.
+    if (now < player.respawnAt) return false;
+    this.respawn(player, now);
     return true;
   }
 
@@ -488,7 +491,8 @@ class Game {
   killPlayer(target, attacker, weaponIndex, now) {
     target.alive = false;
     target.diedAt = now;
-    target.respawnAt = now + CONFIG.RESPAWN_DELAY_MS;
+    // Bots kommen schneller zurück als Menschen (die warten im Menü).
+    target.respawnAt = now + (target.isBot ? CONFIG.BOT_RESPAWN_MS : CONFIG.RESPAWN_DELAY_MS);
     target.deaths++;
     target.vx = 0;
     target.vz = 0;

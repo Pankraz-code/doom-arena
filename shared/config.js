@@ -51,13 +51,14 @@
       maxNameLength: 14,
     },
 
-    RESPAWN_DELAY_MS: 3000,
+    RESPAWN_DELAY_MS: 15000, // Wartezeit im Namen-Menü, bis "WIEDER EINSTEIGEN" geht
     // Menschen kommen nach dem Tod über das Menü zurück (Client schickt
     // "respawn"); Bots respawnen selbst. Wer tot im Menü bleibt, gibt den
     // Platz nach DEAD_TIMEOUT_MS wieder frei.
     RESPAWN_AUTO: false,
     DEAD_TIMEOUT_MS: 180000,
-    SPAWN_PROTECTION_MS: 700, // kurze Unverwundbarkeit nach dem Respawn
+    BOT_RESPAWN_MS: 3000, // Bots brauchen nicht so lange
+    SPAWN_PROTECTION_MS: 15000, // 15 s Unverwundbarkeit nach dem Einsteigen
 
     // --- Rendering ----------------------------------------------------------
     FOV_DEG: 78,
