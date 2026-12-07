@@ -30,6 +30,7 @@
       this.intentionalClose = false;
       this.pingTimer = null;
       this.lastPingSent = 0;
+      this.central = false;
     }
 
     /** Baut die WebSocket-URL aus der aktuellen Seiten-URL. */
@@ -95,6 +96,12 @@
       this.url = url || Net.defaultUrl();
       this.joinPayload = joinPayload;
       this.intentionalClose = false;
+      this.reconnectAttempts = 0;
+      // Beim zentralen Server (kostenloses Hosting) schlaeft der Prozess nach
+      // ein paar Minuten Pause ein und braucht ~30 s zum Aufwachen. Deshalb
+      // dort deutlich mehr Versuche mit laengeren Pausen.
+      this.central = Boolean(Net.centralUrl()) && this.url === Net.centralUrl();
+      this.maxReconnectAttempts = this.central ? 8 : 3;
       this.open();
     }
 
@@ -165,16 +172,19 @@
         if (this.handlers.onError) {
           this.handlers.onError(
             'Verbindung verloren',
-            'Der Server ist nicht erreichbar. Laeuft er noch? Wenn diese Seite auf einer anderen Website liegt (GitHub Pages, Netlify ...), trage im Menue unter Server-Adresse die Adresse des Spielservers ein, z. B. wss://mein-server.onrender.com.'
+            this.central
+              ? 'Der zentrale Server ist gerade nicht erreichbar. Kostenloses Hosting schlaeft nach ein paar Minuten ohne Spieler ein und braucht beim naechsten Aufruf etwa 30 Sekunden. Bitte gleich noch einmal versuchen.'
+              : 'Der Server ist nicht erreichbar. Laeuft er noch? Wenn diese Seite auf einer anderen Website liegt (GitHub Pages, Netlify ...), trage im Menue unter Server-Adresse die Adresse des Spielservers ein, z. B. wss://mein-server.onrender.com.'
           );
         }
         return;
       }
       this.reconnecting = true;
-      const delay = Math.min(8000, 700 * Math.pow(2, this.reconnectAttempts - 1));
+      const delay = Math.min(this.central ? 6000 : 8000, 700 * Math.pow(2, this.reconnectAttempts - 1));
       if (this.handlers.onStatusChange) {
+        const what = this.central && this.reconnectAttempts > 2 ? 'Server wacht auf' : 'Verbindung verloren';
         this.handlers.onStatusChange(
-          `Verbindung verloren – neuer Versuch ${this.reconnectAttempts}/${this.maxReconnectAttempts} in ${(delay / 1000).toFixed(1)} s …`
+          `${what} – neuer Versuch ${this.reconnectAttempts}/${this.maxReconnectAttempts} in ${(delay / 1000).toFixed(1)} s …`
         );
       }
       setTimeout(() => {
