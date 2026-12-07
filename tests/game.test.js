@@ -429,17 +429,33 @@ test('Ein voller Server schickt einen Bot weg, statt Menschen abzuweisen', () =>
   assert.strictEqual(h.game.botCount, CONFIG.MAX_PLAYERS - 1);
 });
 
-test('Bots laufen los (Bewegung über dieselbe Physik wie Menschen)', () => {
+test('Bots streifen über die Karte und bleiben nicht an Wänden hängen', () => {
   const h = createHarness();
-  h.game.startBots(2);
-  const bot = [...h.game.players.values()][0];
-  const startX = bot.x;
-  const startZ = bot.z;
+  h.game.startBots(3);
+  const bots = [...h.game.players.values()];
+  const spans = new Map(bots.map((b) => [b.id, { minX: b.x, maxX: b.x, minZ: b.z, maxZ: b.z }]));
 
-  h.ticks(150); // 2,5 Sekunden
-  const moved = Math.hypot(bot.x - startX, bot.z - startZ);
-  assert.ok(moved > 0.2, `Bot muss sich bewegen, war aber nur ${moved.toFixed(2)} Zellen unterwegs`);
-  assert.ok(bot.x > 0 && bot.x < MAP.WIDTH && bot.z > 0 && bot.z < MAP.HEIGHT);
+  // 20 Sekunden simulieren und dabei die zurückgelegte Strecke verfolgen.
+  for (let step = 0; step < 20 * 60; step++) {
+    h.ticks(1);
+    for (const b of bots) {
+      const sp = spans.get(b.id);
+      sp.minX = Math.min(sp.minX, b.x);
+      sp.maxX = Math.max(sp.maxX, b.x);
+      sp.minZ = Math.min(sp.minZ, b.z);
+      sp.maxZ = Math.max(sp.maxZ, b.z);
+    }
+  }
+
+  for (const b of bots) {
+    const sp = spans.get(b.id);
+    const span = Math.hypot(sp.maxX - sp.minX, sp.maxZ - sp.minZ);
+    assert.ok(
+      span > 2,
+      `${b.name} muss über die Karte laufen, war aber nur ${span.toFixed(2)} Zellen unterwegs`
+    );
+    assert.ok(b.x > 0 && b.x < MAP.WIDTH && b.z > 0 && b.z < MAP.HEIGHT, 'Bot bleibt auf der Karte');
+  }
 });
 
 test('Bot visiert einen sichtbaren Gegner an und feuert', () => {

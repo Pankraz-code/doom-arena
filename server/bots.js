@@ -45,11 +45,41 @@ function createBotBrain() {
     nextThinkAt: 0,
     targetId: 0,
     acquiredAt: 0,
+    // Für die Feststeck-Erkennung (Bot läuft gegen eine Säule o. Ä.)
+    lastX: null,
+    lastZ: null,
+    nextStuckCheck: 0,
   };
 }
 
-/** Freien Punkt zum Anlaufen suchen. */
-function pickWaypoint() {
+/**
+ * Nächsten Wegpunkt wählen.
+ *
+ * Ohne Pfadsuche wäre ein "irgendwohin"-Ziel oft hinter einer Wand – der Bot
+ * würde dagegen laufen und stehen bleiben. Deshalb:
+ *   - meistens ein Punkt in 3..10 Zellen Entfernung mit freier Sichtlinie,
+ *   - gelegentlich ein Spawnpunkt am anderen Ende der Karte, damit die Bots
+ *     über die ganze Karte streifen und aufeinandertreffen.
+ */
+function pickWaypoint(bot) {
+  if (Math.random() < 0.4) {
+    const sp = MAP.SPAWN_POINTS[(Math.random() * MAP.SPAWN_POINTS.length) | 0];
+    if (!MAP.circleBlocked(sp.x, sp.z, PLAYER_CFG.radius + 0.1)) return { x: sp.x, z: sp.z };
+  }
+
+  for (let attempt = 0; attempt < 40; attempt++) {
+    const angle = Math.random() * Math.PI * 2;
+    const dist = 3 + Math.random() * 7;
+    const x = bot.x + Math.cos(angle) * dist;
+    const z = bot.z + Math.sin(angle) * dist;
+    if (x < 1.2 || z < 1.2 || x > MAP.WIDTH - 1.2 || z > MAP.HEIGHT - 1.2) continue;
+    if (MAP.circleBlocked(x, z, PLAYER_CFG.radius + 0.15)) continue;
+    const hit = MAP.castRay(bot.x, bot.z, Math.cos(angle), Math.sin(angle), dist);
+    if (hit.hit) continue; // Wand dazwischen → gar nicht erst hinlaufen
+    return { x, z };
+  }
+
+  // Notfall: irgendein freier Punkt (Hauptsache in Bewegung bleiben).
   for (let attempt = 0; attempt < 40; attempt++) {
     const x = 1.5 + Math.random() * (MAP.WIDTH - 3);
     const z = 1.5 + Math.random() * (MAP.HEIGHT - 3);
@@ -158,14 +188,30 @@ function updateBot(bot, game, dt, now) {
     return;
   }
 
+  // Festgefahren (z. B. an einer Säule)? Dann neuen Wegpunkt suchen.
+  if (brain.lastX == null) {
+    brain.lastX = bot.x;
+    brain.lastZ = bot.z;
+  }
+  if (now >= brain.nextStuckCheck) {
+    brain.nextStuckCheck = now + 1200;
+    const moved = Math.hypot(bot.x - brain.lastX, bot.z - brain.lastZ);
+    if (moved < 0.3) {
+      brain.waypoint = pickWaypoint(bot);
+      brain.strafeDir = -brain.strafeDir;
+    }
+    brain.lastX = bot.x;
+    brain.lastZ = bot.z;
+  }
+
   // Keine Sicht: patrouillieren.
   brain.targetId = 0;
-  if (!brain.waypoint) brain.waypoint = pickWaypoint();
+  if (!brain.waypoint) brain.waypoint = pickWaypoint(bot);
   const dx = brain.waypoint.x - bot.x;
   const dz = brain.waypoint.z - bot.z;
   const dist = Math.hypot(dx, dz);
-  if (dist < 0.7) {
-    brain.waypoint = pickWaypoint();
+  if (dist < 0.9) {
+    brain.waypoint = pickWaypoint(bot);
     return;
   }
 
