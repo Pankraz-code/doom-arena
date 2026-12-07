@@ -118,11 +118,13 @@
 
     showGame() {
       this.el.menu.classList.add('hidden');
+      document.body.classList.add('playing');
       this.el.hud.classList.remove('hidden');
       this.el.hud.setAttribute('aria-hidden', 'false');
     }
 
     showMenu() {
+      document.body.classList.remove('playing');
       this.el.menu.classList.remove('hidden');
       this.el.hud.classList.add('hidden');
       this.el.hud.setAttribute('aria-hidden', 'true');
@@ -369,6 +371,8 @@
     }
 
     showError(title, text, { retry = true, back = false } = {}) {
+      // Fehlerfenster braucht einen sichtbaren Mauszeiger.
+      document.body.classList.remove('playing');
       const overlay = this.el.errorOverlay;
       this.el.errorTitle.textContent = title;
       this.el.errorText.textContent = text;

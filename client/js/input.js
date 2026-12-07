@@ -11,7 +11,7 @@
  *   Enter           schießen       Feuer-Button        schießen
  *   1 / 2 / 3       Waffe          Buttons 1/2/3       Waffe
  *   R               nachladen      Nachlade-Button     nachladen
- *   Maus (Klick)    zusätzlich umsehen (Pointer Lock)
+ *   Maus            umsehen + feuern, ohne vorher irgendwo hineinzuklicken
  *   Shift           sprinten
  *
  * Die Touch-Steuerung wird automatisch aktiviert, wenn kein Keyboard bzw. kein
@@ -22,7 +22,16 @@
   'use strict';
 
   const TURN_SPEED = 2.7; // Radiant/Sekunde bei Pfeiltasten
-  const MOUSE_SENS = 0.0022; // Umsehen mit der Maus (Standard: Zielführung)
+  // Maus: freies Umsehen ohne Pointer Lock. Es zählt nur die Bewegung des
+  // Zeigers (Delta), der Zeiger selbst bleibt normal – niemand muss in das
+  // Spielfeld klicken, um die Maus zu benutzen.
+  const MOUSE_SENS = 0.0024; // Radiant pro Pixel waagerecht
+  const MOUSE_SENS_Y = 0.75; // Neigung etwas träger als Drehen
+  // Rand-Assistent: Läuft die Maus an den Bildrand, dreht die Sicht weiter,
+  // damit man sich beliebig drehen kann, ohne die Maus abzusetzen.
+  const EDGE_MARGIN = 18; // Pixel-Rand, ab dem mitgedreht wird
+  const EDGE_TURN = 2.1; // Radiant/Sekunde direkt am Rand
+
   // Blickneigung: bis fast senkrecht nach oben/unten (nur Optik).
   const MAX_PITCH = 1.15;
   const PITCH_KEY_SPEED = 1.6; // Radiant/Sekunde bei Pfeil hoch/runter
@@ -47,6 +56,10 @@
       this.touchMode = false;
       this.pointerLocked = false;
       this.mouseLookEnabled = false;
+      // Letzte Zeigerposition (für Rand-Assistent und Delta-Berechnung).
+      this.mousePos = null;
+      this.lastMouseX = null;
+      this.lastMouseY = null;
 
       // Manuelle Umschaltung durch den Nutzer (null = automatisch)
       this.touchOverride = null;
@@ -154,22 +167,17 @@
         this.joystick = { x: 0, y: 0, active: false };
       });
 
-      // --- Maus (optionales Umsehen per Pointer Lock) ------------------------
+      // --- Maus: Umsehen + Feuern ohne vorheriges Hineinklicken -------------
+      // Kein Pointer Lock: Die Maus bleibt ein normaler Zeiger, das Umsehen
+      // läuft über die Bewegung (siehe mousemove). Damit funktionieren Klicks
+      // auf Menüs, Buttons und Browser jederzeit – auch nach dem Tod.
       this.canvas.addEventListener('mousedown', (e) => {
         firstInput();
         if (this.touchMode) return;
 
-        // Rechtsklick = zielen, unabhängig vom Pointer Lock.
+        // Rechtsklick = zielen (Kimme und Korn).
         if (e.button === 2) {
           this.aiming = true;
-          return;
-        }
-
-        if (!this.pointerLocked && this.canvas.requestPointerLock) {
-          // Erster Klick: Maus-Zielen aktivieren und gleich feuern, damit
-          // sich der Klick nicht "verloren" anfühlt.
-          this.canvas.requestPointerLock();
-          if (e.button === 0) this.fire = true;
           return;
         }
         if (e.button === 0) this.fire = true;
@@ -189,6 +197,9 @@
       this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
       document.addEventListener('pointerlockchange', () => {
+        // Nur noch zur Sicherheit: Das Spiel fordert selbst keinen Pointer Lock
+        // an, aber falls das Fenster (z. B. per Esc) einen freigibt, dürfen
+        // Zielen/Feuer nicht hängen bleiben.
         this.pointerLocked = document.pointerLockElement === this.canvas;
         if (!this.pointerLocked) {
           this.aiming = false;
@@ -197,12 +208,25 @@
       });
 
       root.addEventListener('mousemove', (e) => {
-        if (!this.pointerLocked) return;
-        // Maus nach rechts = nach rechts sehen, Maus nach oben = nach oben
-        // sehen (nicht umgekehrt).
-        this.yaw += (e.movementX || 0) * MOUSE_SENS;
-        this.pitch -= (e.movementY || 0) * MOUSE_SENS * 0.75;
-        this.clampPitch();
+        this.mousePos = { x: e.clientX, y: e.clientY };
+        if (this.touchMode) return;
+
+        let dx = e.movementX || 0;
+        let dy = e.movementY || 0;
+        if (dx === 0 && dy === 0 && this.lastMouseX != null) {
+          // Synthetische oder sehr alte Events ohne movementX/Y
+          dx = e.clientX - this.lastMouseX;
+          dy = e.clientY - this.lastMouseY;
+        }
+        this.lastMouseX = e.clientX;
+        this.lastMouseY = e.clientY;
+        if (dx === 0 && dy === 0) return;
+        this.lookBy(dx, dy);
+      });
+
+      // Zeiger hat das Fenster verlassen → Rand-Assistent aus.
+      root.addEventListener('mouseout', (e) => {
+        if (!e.relatedTarget) this.mousePos = null;
       });
 
       // Erstes echtes Touch-Event → Touch-UI zeigen (z. B. Convertible-Notebook)
@@ -372,8 +396,42 @@
 
     // ---------------------------------------------------------- Zustand ------
 
+    /**
+     * Blickrichtung um eine Mausbewegung weiterdrehen.
+     * Maus nach rechts = nach rechts sehen, Maus nach oben = nach oben sehen.
+     * @param {number} dx Pixel waagerecht, @param {number} dy Pixel senkrecht
+     */
+    lookBy(dx, dy) {
+      this.yaw += dx * MOUSE_SENS;
+      this.pitch -= dy * MOUSE_SENS * MOUSE_SENS_Y;
+      this.clampPitch();
+    }
+
+    /**
+     * Rand-Assistent: Steht der Zeiger am Bildrand, dreht die Sicht weiter.
+     * So kann man sich ohne Pointer Lock beliebig oft im Kreis drehen, ohne
+     * die Maus abzusetzen oder neu anzusetzen.
+     */
+    edgeSteering(dt) {
+      if (this.touchMode || !this.mousePos) return;
+      const rect = this.canvas.getBoundingClientRect();
+      const axis = (pos, min, max) => {
+        if (pos <= min + EDGE_MARGIN) return -Math.min(1, (min + EDGE_MARGIN - pos) / EDGE_MARGIN);
+        if (pos >= max - EDGE_MARGIN) return Math.min(1, (pos - (max - EDGE_MARGIN)) / EDGE_MARGIN);
+        return 0;
+      };
+      const hx = axis(this.mousePos.x, rect.left, rect.right);
+      const hy = axis(this.mousePos.y, rect.top, rect.bottom);
+      if (hx === 0 && hy === 0) return;
+      this.yaw += hx * EDGE_TURN * dt;
+      this.pitch -= hy * EDGE_TURN * 0.55 * dt;
+      this.clampPitch();
+    }
+
     /** Aktuelle Blickrichtung für Pfeiltasten fortschreiben. */
     update(dt) {
+      this.edgeSteering(dt);
+
       let turn = 0;
       if (this.keys.has('ArrowLeft')) turn -= 1;
       if (this.keys.has('ArrowRight')) turn += 1;
@@ -423,6 +481,8 @@
     releasePointer() {
       if (document.exitPointerLock) document.exitPointerLock();
       this.pointerLocked = false;
+      // Rand-Assistent anhalten, sonst dreht die Sicht im Menü weiter.
+      this.mousePos = null;
       // Nicht "klemmend" weiterzielen oder feuern, wenn das Menü aufgeht.
       this.aiming = false;
       this.fire = false;

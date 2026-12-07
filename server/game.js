@@ -450,7 +450,9 @@ class Game {
     }
 
     for (const { player: target, dmg } of damageByTarget.values()) {
-      const applied = this.applyDamage(target, player, dmg, player.weapon, now);
+      // Bots teilen weniger aus als Menschen (CONFIG.BOT_AI.DAMAGE_FACTOR).
+      const scale = player.isBot ? (CONFIG.BOT_AI ? CONFIG.BOT_AI.DAMAGE_FACTOR : 1) : 1;
+      const applied = this.applyDamage(target, player, dmg * scale, player.weapon, now);
       if (applied > 0) {
         this.send(player.id, {
           t: 'hit',

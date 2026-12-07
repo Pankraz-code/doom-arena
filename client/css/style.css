@@ -58,6 +58,12 @@ body {
   cursor: crosshair;
 }
 
+/* Während des Spiels ist der System-Zeiger ausgeblendet: Gezielt wird mit dem
+   Fadenkreuz in der Bildmitte, die Maus steuert nur die Blickrichtung. */
+body.playing #scene {
+  cursor: none;
+}
+
 .hidden {
   display: none !important;
 }

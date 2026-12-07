@@ -120,8 +120,8 @@
    */
   function handleDeath(killerName) {
     rejoinPending = true;
-    // Wichtig: Pointer Lock lösen, sonst gehen Klicks ins Canvas und das
-    // Namen-Menü (Button) ist nicht bedienbar.
+    // Sicherheitsnetz: einen eventuell hängenden Zielmodus lösen, damit die
+    // Maus im Namen-Menü normal klickbar ist.
     input.releasePointer();
     hud.showMenu();
     clearRespawnWait();
@@ -161,8 +161,8 @@
       hud.showGame();
       game.resume();
       game.onMessage(msg);
-      // Nach dem Menü ist der Zeiger frei – kurzer Hinweis für Maus-Spieler.
-      if (!input.touchMode) hud.setStatus('Klick ins Bild, um mit der Maus zu zielen', 2600);
+      // Maus-Zielen läuft ohne Pointer Lock – kurzer Hinweis genügt.
+      if (!input.touchMode) hud.setStatus('Maus bewegen = umsehen, Klick = feuern', 2600);
       return;
     }
 
@@ -321,15 +321,13 @@
     }
   }
 
-  // Sicherheitsnetz: Wird das Menü eingeblendet (Tod, Fehler, Neustart),
-  // darf kein Pointer Lock mehr aktiv sein.
+  // Sicherheitsnetz: Sobald das Menü sichtbar wird, darf nichts "klemmen",
+  // was beim Spielen gesetzt wurde (Zielen, Feuern, Rand-Assistent).
   const menuEl = document.getElementById('menu');
-  const lockWatcher = setInterval(() => {
-    if (!menuEl.classList.contains('hidden') && document.pointerLockElement) {
-      input.releasePointer();
-    }
+  const idleWatcher = setInterval(() => {
+    if (!menuEl.classList.contains('hidden')) input.releasePointer();
   }, 500);
-  window.addEventListener('beforeunload', () => clearInterval(lockWatcher));
+  window.addEventListener('beforeunload', () => clearInterval(idleWatcher));
 
   // Verstecktes Debug-Objekt für die Entwicklerkonsole
   window.DOOM_ARENA = { game, net, hud, renderer, input, audio, CONFIG };

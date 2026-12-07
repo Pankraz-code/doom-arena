@@ -75,6 +75,12 @@ body {
   cursor: crosshair;
 }
 
+/* Während des Spiels ist der System-Zeiger ausgeblendet: Gezielt wird mit dem
+   Fadenkreuz in der Bildmitte, die Maus steuert nur die Blickrichtung. */
+body.playing #scene {
+  cursor: none;
+}
+
 .hidden {
   display: none !important;
 }
@@ -1261,10 +1267,10 @@ kbd {
           <h3>Desktop</h3>
           <ul>
             <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> laufen</li>
-            <li><b>Maus</b> umsehen (Klick ins Bild)</li>
+            <li><b>Maus</b> bewegen = umsehen (kein Klick nötig)</li>
             <li><b>Rechtsklick</b> zielen (Zoom, weniger Streuung)</li>
             <li><kbd>←</kbd><kbd>→</kbd> drehen · <kbd>↑</kbd><kbd>↓</kbd> blicken</li>
-            <li><kbd>Enter</kbd> oder Klick schießen</li>
+            <li><b>Linksklick</b> oder <kbd>Enter</kbd> schießen</li>
             <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Waffe wechseln</li>
             <li><kbd>R</kbd> nachladen · <kbd>Shift</kbd> sprinten</li>
           </ul>
@@ -1381,8 +1387,32 @@ kbd {
 
     // --- Bots (Server-KI) ---------------------------------------------------
     BOTS: 4, // Anzahl Bots, die der Server selbst ins Spiel setzt (0 = aus)
-    BOT_HEALTH: 50, // Bots sind deutlich zäher als ein einzelner Pistolenschuss-Fight, aber schwach
+    BOT_HEALTH: 50, // 50 statt 200 Leben – zwei Pistolentreffer reichen
     BOT_MARK_RANGE: 9, // ab dieser Entfernung werden Bots im Bild markiert (BOT-Badge)
+    /**
+     * Schwierigkeit der Bots. Kleine Werte = leichtere Gegner:
+     *   SIGHT_RANGE    Sichtweite in Zellen (sie sehen dich später)
+     *   TURN_RATE      Drehgeschwindigkeit (Radiant/s) – träge Ziele
+     *   AIM_TOLERANCE  erlaubter Zielfehler beim Feuern (klein = sie feuern
+     *                  erst, wenn sie wirklich draufhalten)
+     *   AIM_JITTER     zusätzlicher Zielfehler pro Schuss (Radiant)
+     *   REACTION_MS    Reaktionszeit, bevor sie überhaupt feuern
+     *   BURST_MS       Länge eines Feuerstoßes
+     *   PAUSE_MS       Pause zwischen zwei Feuerstößen [min, max]
+     *   DAMAGE_FACTOR  Schadensfaktor ihrer Treffer
+     *   SPEED_FACTOR   Lauftempo im Vergleich zu Menschen
+     */
+    BOT_AI: {
+      SIGHT_RANGE: 15,
+      TURN_RATE: 2.3,
+      AIM_TOLERANCE: 0.05,
+      AIM_JITTER: 0.075,
+      REACTION_MS: 750,
+      BURST_MS: 260,
+      PAUSE_MS: [850, 1900],
+      DAMAGE_FACTOR: 0.45,
+      SPEED_FACTOR: 0.7,
+    },
     BOT_NAMES: [
       'Ravager', 'Nova', 'Bishop', 'Havoc', 'Ripley', 'Vex', 'Slayer', 'Kilo',
     ],
@@ -2795,7 +2825,7 @@ kbd {
  *   Enter           schießen       Feuer-Button        schießen
  *   1 / 2 / 3       Waffe          Buttons 1/2/3       Waffe
  *   R               nachladen      Nachlade-Button     nachladen
- *   Maus (Klick)    zusätzlich umsehen (Pointer Lock)
+ *   Maus            umsehen + feuern, ohne vorher irgendwo hineinzuklicken
  *   Shift           sprinten
  *
  * Die Touch-Steuerung wird automatisch aktiviert, wenn kein Keyboard bzw. kein
@@ -2806,7 +2836,16 @@ kbd {
   'use strict';
 
   const TURN_SPEED = 2.7; // Radiant/Sekunde bei Pfeiltasten
-  const MOUSE_SENS = 0.0022; // Umsehen mit der Maus (Standard: Zielführung)
+  // Maus: freies Umsehen ohne Pointer Lock. Es zählt nur die Bewegung des
+  // Zeigers (Delta), der Zeiger selbst bleibt normal – niemand muss in das
+  // Spielfeld klicken, um die Maus zu benutzen.
+  const MOUSE_SENS = 0.0024; // Radiant pro Pixel waagerecht
+  const MOUSE_SENS_Y = 0.75; // Neigung etwas träger als Drehen
+  // Rand-Assistent: Läuft die Maus an den Bildrand, dreht die Sicht weiter,
+  // damit man sich beliebig drehen kann, ohne die Maus abzusetzen.
+  const EDGE_MARGIN = 18; // Pixel-Rand, ab dem mitgedreht wird
+  const EDGE_TURN = 2.1; // Radiant/Sekunde direkt am Rand
+
   // Blickneigung: bis fast senkrecht nach oben/unten (nur Optik).
   const MAX_PITCH = 1.15;
   const PITCH_KEY_SPEED = 1.6; // Radiant/Sekunde bei Pfeil hoch/runter
@@ -2831,6 +2870,10 @@ kbd {
       this.touchMode = false;
       this.pointerLocked = false;
       this.mouseLookEnabled = false;
+      // Letzte Zeigerposition (für Rand-Assistent und Delta-Berechnung).
+      this.mousePos = null;
+      this.lastMouseX = null;
+      this.lastMouseY = null;
 
       // Manuelle Umschaltung durch den Nutzer (null = automatisch)
       this.touchOverride = null;
@@ -2938,22 +2981,17 @@ kbd {
         this.joystick = { x: 0, y: 0, active: false };
       });
 
-      // --- Maus (optionales Umsehen per Pointer Lock) ------------------------
+      // --- Maus: Umsehen + Feuern ohne vorheriges Hineinklicken -------------
+      // Kein Pointer Lock: Die Maus bleibt ein normaler Zeiger, das Umsehen
+      // läuft über die Bewegung (siehe mousemove). Damit funktionieren Klicks
+      // auf Menüs, Buttons und Browser jederzeit – auch nach dem Tod.
       this.canvas.addEventListener('mousedown', (e) => {
         firstInput();
         if (this.touchMode) return;
 
-        // Rechtsklick = zielen, unabhängig vom Pointer Lock.
+        // Rechtsklick = zielen (Kimme und Korn).
         if (e.button === 2) {
           this.aiming = true;
-          return;
-        }
-
-        if (!this.pointerLocked && this.canvas.requestPointerLock) {
-          // Erster Klick: Maus-Zielen aktivieren und gleich feuern, damit
-          // sich der Klick nicht "verloren" anfühlt.
-          this.canvas.requestPointerLock();
-          if (e.button === 0) this.fire = true;
           return;
         }
         if (e.button === 0) this.fire = true;
@@ -2973,6 +3011,9 @@ kbd {
       this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
       document.addEventListener('pointerlockchange', () => {
+        // Nur noch zur Sicherheit: Das Spiel fordert selbst keinen Pointer Lock
+        // an, aber falls das Fenster (z. B. per Esc) einen freigibt, dürfen
+        // Zielen/Feuer nicht hängen bleiben.
         this.pointerLocked = document.pointerLockElement === this.canvas;
         if (!this.pointerLocked) {
           this.aiming = false;
@@ -2981,12 +3022,25 @@ kbd {
       });
 
       root.addEventListener('mousemove', (e) => {
-        if (!this.pointerLocked) return;
-        // Maus nach rechts = nach rechts sehen, Maus nach oben = nach oben
-        // sehen (nicht umgekehrt).
-        this.yaw += (e.movementX || 0) * MOUSE_SENS;
-        this.pitch -= (e.movementY || 0) * MOUSE_SENS * 0.75;
-        this.clampPitch();
+        this.mousePos = { x: e.clientX, y: e.clientY };
+        if (this.touchMode) return;
+
+        let dx = e.movementX || 0;
+        let dy = e.movementY || 0;
+        if (dx === 0 && dy === 0 && this.lastMouseX != null) {
+          // Synthetische oder sehr alte Events ohne movementX/Y
+          dx = e.clientX - this.lastMouseX;
+          dy = e.clientY - this.lastMouseY;
+        }
+        this.lastMouseX = e.clientX;
+        this.lastMouseY = e.clientY;
+        if (dx === 0 && dy === 0) return;
+        this.lookBy(dx, dy);
+      });
+
+      // Zeiger hat das Fenster verlassen → Rand-Assistent aus.
+      root.addEventListener('mouseout', (e) => {
+        if (!e.relatedTarget) this.mousePos = null;
       });
 
       // Erstes echtes Touch-Event → Touch-UI zeigen (z. B. Convertible-Notebook)
@@ -3156,8 +3210,42 @@ kbd {
 
     // ---------------------------------------------------------- Zustand ------
 
+    /**
+     * Blickrichtung um eine Mausbewegung weiterdrehen.
+     * Maus nach rechts = nach rechts sehen, Maus nach oben = nach oben sehen.
+     * @param {number} dx Pixel waagerecht, @param {number} dy Pixel senkrecht
+     */
+    lookBy(dx, dy) {
+      this.yaw += dx * MOUSE_SENS;
+      this.pitch -= dy * MOUSE_SENS * MOUSE_SENS_Y;
+      this.clampPitch();
+    }
+
+    /**
+     * Rand-Assistent: Steht der Zeiger am Bildrand, dreht die Sicht weiter.
+     * So kann man sich ohne Pointer Lock beliebig oft im Kreis drehen, ohne
+     * die Maus abzusetzen oder neu anzusetzen.
+     */
+    edgeSteering(dt) {
+      if (this.touchMode || !this.mousePos) return;
+      const rect = this.canvas.getBoundingClientRect();
+      const axis = (pos, min, max) => {
+        if (pos <= min + EDGE_MARGIN) return -Math.min(1, (min + EDGE_MARGIN - pos) / EDGE_MARGIN);
+        if (pos >= max - EDGE_MARGIN) return Math.min(1, (pos - (max - EDGE_MARGIN)) / EDGE_MARGIN);
+        return 0;
+      };
+      const hx = axis(this.mousePos.x, rect.left, rect.right);
+      const hy = axis(this.mousePos.y, rect.top, rect.bottom);
+      if (hx === 0 && hy === 0) return;
+      this.yaw += hx * EDGE_TURN * dt;
+      this.pitch -= hy * EDGE_TURN * 0.55 * dt;
+      this.clampPitch();
+    }
+
     /** Aktuelle Blickrichtung für Pfeiltasten fortschreiben. */
     update(dt) {
+      this.edgeSteering(dt);
+
       let turn = 0;
       if (this.keys.has('ArrowLeft')) turn -= 1;
       if (this.keys.has('ArrowRight')) turn += 1;
@@ -3207,6 +3295,8 @@ kbd {
     releasePointer() {
       if (document.exitPointerLock) document.exitPointerLock();
       this.pointerLocked = false;
+      // Rand-Assistent anhalten, sonst dreht die Sicht im Menü weiter.
+      this.mousePos = null;
       // Nicht "klemmend" weiterzielen oder feuern, wenn das Menü aufgeht.
       this.aiming = false;
       this.fire = false;
@@ -4794,11 +4884,13 @@ kbd {
 
     showGame() {
       this.el.menu.classList.add('hidden');
+      document.body.classList.add('playing');
       this.el.hud.classList.remove('hidden');
       this.el.hud.setAttribute('aria-hidden', 'false');
     }
 
     showMenu() {
+      document.body.classList.remove('playing');
       this.el.menu.classList.remove('hidden');
       this.el.hud.classList.add('hidden');
       this.el.hud.setAttribute('aria-hidden', 'true');
@@ -5045,6 +5137,8 @@ kbd {
     }
 
     showError(title, text, { retry = true, back = false } = {}) {
+      // Fehlerfenster braucht einen sichtbaren Mauszeiger.
+      document.body.classList.remove('playing');
       const overlay = this.el.errorOverlay;
       this.el.errorTitle.textContent = title;
       this.el.errorText.textContent = text;
@@ -6159,8 +6253,8 @@ kbd {
    */
   function handleDeath(killerName) {
     rejoinPending = true;
-    // Wichtig: Pointer Lock lösen, sonst gehen Klicks ins Canvas und das
-    // Namen-Menü (Button) ist nicht bedienbar.
+    // Sicherheitsnetz: einen eventuell hängenden Zielmodus lösen, damit die
+    // Maus im Namen-Menü normal klickbar ist.
     input.releasePointer();
     hud.showMenu();
     clearRespawnWait();
@@ -6200,8 +6294,8 @@ kbd {
       hud.showGame();
       game.resume();
       game.onMessage(msg);
-      // Nach dem Menü ist der Zeiger frei – kurzer Hinweis für Maus-Spieler.
-      if (!input.touchMode) hud.setStatus('Klick ins Bild, um mit der Maus zu zielen', 2600);
+      // Maus-Zielen läuft ohne Pointer Lock – kurzer Hinweis genügt.
+      if (!input.touchMode) hud.setStatus('Maus bewegen = umsehen, Klick = feuern', 2600);
       return;
     }
 
@@ -6360,15 +6454,13 @@ kbd {
     }
   }
 
-  // Sicherheitsnetz: Wird das Menü eingeblendet (Tod, Fehler, Neustart),
-  // darf kein Pointer Lock mehr aktiv sein.
+  // Sicherheitsnetz: Sobald das Menü sichtbar wird, darf nichts "klemmen",
+  // was beim Spielen gesetzt wurde (Zielen, Feuern, Rand-Assistent).
   const menuEl = document.getElementById('menu');
-  const lockWatcher = setInterval(() => {
-    if (!menuEl.classList.contains('hidden') && document.pointerLockElement) {
-      input.releasePointer();
-    }
+  const idleWatcher = setInterval(() => {
+    if (!menuEl.classList.contains('hidden')) input.releasePointer();
   }, 500);
-  window.addEventListener('beforeunload', () => clearInterval(lockWatcher));
+  window.addEventListener('beforeunload', () => clearInterval(idleWatcher));
 
   // Verstecktes Debug-Objekt für die Entwicklerkonsole
   window.DOOM_ARENA = { game, net, hud, renderer, input, audio, CONFIG };

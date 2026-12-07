@@ -53,9 +53,15 @@ Render ist der Rechner, auf dem die Runde tatsächlich läuft.
   durchgehender Außenring, Zwischenwände mit Durchbrüchen und Säulen als Deckung
 - **Drei Waffen** mit eigenem Munitionssystem, Nachladezeiten und HUD-Symbol
 - **Munitionskisten** auf der Karte (Respawn alle 12 Sekunden)
-- **Bots**: Der Server setzt 3 eigene Gegner ins Spiel (KI mit Anvisieren, Ausweichen,
-  Waffenwahl nach Entfernung). Sie weichen automatisch, sobald echte Spieler den Platz brauchen,
-  und stehen **nicht** in der Bestenliste – dort sind nur echte Spieler
+- **Bots (leicht zu schlagen)**: Der Server setzt 4 eigene Gegner ins Spiel – je 50 statt 200 HP,
+  also zwei Pistolentreffer. Sie sehen dich erst auf 15 Zellen, drehen sich träge (2,3 rad/s),
+  feuern erst nach 0,75 s Reaktion in kurzen Salven mit 0,85–1,9 s Pause, haben einen Zielfehler
+  und teilen nur 45 % Schaden aus. Die Schrotflinte nehmen sie nie (Pistole/Sturmgewehr), weil neun
+  Kugeln auf Tuchfühlung unschlagbar wären. Gemessen an einem stillstehenden Spieler: vorher tot nach
+  1,6–2,9 s, jetzt hält man 14–18 s durch – und mit Bewegung deutlich länger.
+  Stellschrauben: `CONFIG.BOT_AI` in `shared/config.js`.
+  Sie weichen automatisch, sobald echte Spieler den Platz brauchen, und stehen **nicht** in der
+  Bestenliste – dort sind nur echte Spieler
 - **Loot-Drops**: Jeder Abschuss hinterlässt ein **Medkit** (+40 HP) und meistens Munition –
   einfach darüberlaufen zum Aufsammeln
 - **Sichtbare Schüsse**: Schüsse anderer Spieler und Bots zeigen Mündungsfeuer und eine
@@ -175,10 +181,12 @@ für Health-Checks und Monitoring.
 
 ### Desktop
 
-Die **Maus ist das primäre Zielgerät**: Klick ins Spielfeld aktiviert das Umsehen (Pointer Lock),
-Maus nach rechts = nach rechts sehen, Maus nach oben = nach oben sehen. Mit den Pfeiltasten lässt
-sich zusätzlich drehen (links/rechts) und blicken (hoch/runter) – hoch und runter geht bis fast
-senkrecht.
+Die **Maus ist das primäre Zielgerät – ohne vorheriges Reinklicken**: einfach die Maus bewegen,
+schon dreht sich die Sicht (kein Pointer Lock, kein Klick ins Bild). Maus nach rechts = nach rechts
+sehen, Maus nach oben = nach oben sehen. Läuft der Zeiger an den Bildrand, dreht die Sicht weiter
+(Rand-Assistent) – so kann man sich beliebig im Kreis drehen, ohne die Maus abzusetzen. Mit den
+Pfeiltasten lässt sich zusätzlich drehen (links/rechts) und blicken (hoch/runter) – hoch und runter
+geht bis fast senkrecht.
 
 | Taste | Funktion |
 | --- | --- |
@@ -190,8 +198,9 @@ senkrecht.
 | `R` | Nachladen |
 | `Shift` | Sprinten |
 | `Rechtsklick` | **Zielen** (Zoom, weniger Streuung, halbes Tempo) |
-| `Maus-Klick` | Zeiger sperren → Maus wird zum Umsehen, linke Taste feuert |
-| `Esc` | Zeigersperre lösen |
+| `Maus bewegen` | Umsehen – ohne Klick, ohne Zeigersperre |
+| `Linksklick` | Feuern (halten = Dauerfeuer im Waffenrhythmus) |
+| Bildrand | Zeiger am Rand = Sicht dreht weiter (Rand-Assistent) |
 
 ### Touch (Smartphone/Tablet)
 

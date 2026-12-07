@@ -162,16 +162,36 @@ async function join(page, name) {
       }
     });
 
-    // Maus-Umsehen (Pointer Lock ist im Headless-Browser nicht verfügbar,
-    // deshalb wird der Handler direkt geprüft)
+    // Maus-Umsehen OHNE Pointer Lock: Die Maus dreht die Sicht direkt,
+    // niemand muss vorher ins Bild klicken.
     results.mouseLook = await desktop.evaluate(() => {
       const input = window.DOOM_ARENA.input;
       const yaw0 = input.yaw;
-      input.pointerLocked = true;
-      window.dispatchEvent(new MouseEvent('mousemove', { movementX: 120, movementY: 0, bubbles: true }));
+      const pitch0 = input.pitch;
+      const lockedBefore = !!document.pointerLockElement;
+      window.dispatchEvent(new MouseEvent('mousemove', { movementX: 120, movementY: 0, bubbles: true, clientX: 400, clientY: 300 }));
+      window.dispatchEvent(new MouseEvent('mousemove', { movementX: 0, movementY: -60, bubbles: true, clientX: 400, clientY: 240 }));
+      return {
+        delta: input.yaw - yaw0,
+        pitchDelta: input.pitch - pitch0,
+        locked: lockedBefore,
+        lockedAfter: !!document.pointerLockElement,
+      };
+    });
+
+    // Rand-Assistent: Zeiger am rechten Bildrand dreht weiter (kein Absetzen).
+    results.edgeSteer = await desktop.evaluate(() => {
+      const input = window.DOOM_ARENA.input;
+      const rect = input.canvas.getBoundingClientRect();
+      input.mousePos = { x: rect.right - 1, y: rect.top + rect.height / 2 };
+      const yaw0 = input.yaw;
+      for (let i = 0; i < 10; i++) input.update(1 / 60);
       const delta = input.yaw - yaw0;
-      input.pointerLocked = false;
-      return delta;
+      // Maus wieder in die Mitte, sonst dreht es weiter.
+      input.mousePos = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      const yaw1 = input.yaw;
+      for (let i = 0; i < 10; i++) input.update(1 / 60);
+      return { atEdge: delta, inMiddle: input.yaw - yaw1 };
     });
 
     // Rechtsklick = zielen (Zoom + engeres Fadenkreuz)
@@ -428,7 +448,11 @@ async function join(page, name) {
     results.weaponAfter2?.local !== 1 ||
     results.weaponAfter3?.local !== 2 ||
     results.muzzleFlash !== true ||
-    !(Math.abs(results.mouseLook) > 0.1) ||
+    !(Math.abs(results.mouseLook?.delta) > 0.1) ||
+    results.mouseLook?.locked !== false ||
+    !(Math.abs(results.mouseLook?.pitchDelta) > 0.05) ||
+    !(Math.abs(results.edgeSteer?.atEdge) > 0.2) ||
+    !(Math.abs(results.edgeSteer?.inMiddle) < 0.001) ||
     results.rightClickAim?.down?.aiming !== true ||
     results.rightClickAim?.down?.stateAim !== true ||
     results.rightClickAim?.down?.crosshair !== true ||

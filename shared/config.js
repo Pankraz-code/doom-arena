@@ -73,8 +73,32 @@
 
     // --- Bots (Server-KI) ---------------------------------------------------
     BOTS: 4, // Anzahl Bots, die der Server selbst ins Spiel setzt (0 = aus)
-    BOT_HEALTH: 50, // Bots sind deutlich zäher als ein einzelner Pistolenschuss-Fight, aber schwach
+    BOT_HEALTH: 50, // 50 statt 200 Leben – zwei Pistolentreffer reichen
     BOT_MARK_RANGE: 9, // ab dieser Entfernung werden Bots im Bild markiert (BOT-Badge)
+    /**
+     * Schwierigkeit der Bots. Kleine Werte = leichtere Gegner:
+     *   SIGHT_RANGE    Sichtweite in Zellen (sie sehen dich später)
+     *   TURN_RATE      Drehgeschwindigkeit (Radiant/s) – träge Ziele
+     *   AIM_TOLERANCE  erlaubter Zielfehler beim Feuern (klein = sie feuern
+     *                  erst, wenn sie wirklich draufhalten)
+     *   AIM_JITTER     zusätzlicher Zielfehler pro Schuss (Radiant)
+     *   REACTION_MS    Reaktionszeit, bevor sie überhaupt feuern
+     *   BURST_MS       Länge eines Feuerstoßes
+     *   PAUSE_MS       Pause zwischen zwei Feuerstößen [min, max]
+     *   DAMAGE_FACTOR  Schadensfaktor ihrer Treffer
+     *   SPEED_FACTOR   Lauftempo im Vergleich zu Menschen
+     */
+    BOT_AI: {
+      SIGHT_RANGE: 15,
+      TURN_RATE: 2.3,
+      AIM_TOLERANCE: 0.05,
+      AIM_JITTER: 0.075,
+      REACTION_MS: 750,
+      BURST_MS: 260,
+      PAUSE_MS: [850, 1900],
+      DAMAGE_FACTOR: 0.45,
+      SPEED_FACTOR: 0.7,
+    },
     BOT_NAMES: [
       'Ravager', 'Nova', 'Bishop', 'Havoc', 'Ripley', 'Vex', 'Slayer', 'Kilo',
     ],

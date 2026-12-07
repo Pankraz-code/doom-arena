@@ -26,15 +26,34 @@ const { WEAPONS } = require('../shared/weapons.js');
 
 const PLAYER_CFG = CONFIG.PLAYER;
 
+/** Schwierigkeit kommt aus shared/config.js, damit sie leicht änderbar ist. */
+const AI = CONFIG.BOT_AI || {};
+
 /** Sichtweite der Bots in Zellen. */
-const SIGHT_RANGE = 24;
+const SIGHT_RANGE = AI.SIGHT_RANGE != null ? AI.SIGHT_RANGE : 15;
 /** Ab diesem Winkelunterschied wird nicht gefeuert (Radiant). */
-const AIM_TOLERANCE = 0.13;
+const AIM_TOLERANCE = AI.AIM_TOLERANCE != null ? AI.AIM_TOLERANCE : 0.05;
 /** Drehgeschwindigkeit der Bots (Radiant/Sekunde). */
-const TURN_RATE = 6.5;
+const TURN_RATE = AI.TURN_RATE != null ? AI.TURN_RATE : 2.3;
+/** Zusätzlicher Zielfehler pro Schuss (Radiant). */
+const AIM_JITTER = AI.AIM_JITTER != null ? AI.AIM_JITTER : 0.075;
+/** Reaktionszeit, bevor ein Bot das erste Mal feuert (ms). */
+const REACTION_MS = AI.REACTION_MS != null ? AI.REACTION_MS : 750;
+/** Länge eines Feuerstoßes und Pause danach (ms). */
+const BURST_MS = AI.BURST_MS != null ? AI.BURST_MS : 260;
+const PAUSE_MS = Array.isArray(AI.PAUSE_MS) ? AI.PAUSE_MS : [850, 1900];
+/** Lauftempo im Vergleich zu Menschen. */
+const SPEED_FACTOR = AI.SPEED_FACTOR != null ? AI.SPEED_FACTOR : 0.7;
 /** Abstand, den Bots zum Ziel halten wollen. */
 const NEAR_DISTANCE = 4.5;
 const FAR_DISTANCE = 11;
+
+/** Pause zwischen zwei Feuerstößen in Millisekunden. */
+function burstPause() {
+  const min = PAUSE_MS[0] || 0;
+  const max = PAUSE_MS[1] || min;
+  return min + Math.random() * Math.max(0, max - min);
+}
 
 /** Neuer Denkzustand für einen frisch erzeugten Bot. */
 function createBotBrain() {
@@ -45,6 +64,9 @@ function createBotBrain() {
     nextThinkAt: 0,
     targetId: 0,
     acquiredAt: 0,
+    // Feuerstoß-Takt: Bots feuern in kurzen Salven mit Pausen dazwischen.
+    burstUntil: 0,
+    nextBurstAt: 0,
     // Für die Feststeck-Erkennung (Bot läuft gegen eine Säule o. Ä.)
     lastX: null,
     lastZ: null,
@@ -98,13 +120,13 @@ function hasLineOfSight(a, b) {
   return !hit.hit;
 }
 
-/** Waffe passend zur Entfernung wählen (mit Munitionsprüfung). */
+/**
+ * Waffe passend zur Entfernung wählen (mit Munitionsprüfung).
+ * Die Schrotflinte bleibt bewusst außen vor: neun Kugeln auf kurze Distanz
+ * machen Bots auf Tuchfühlung unschlagbar – ohne sie sind sie fair schlagbar.
+ */
 function chooseWeapon(bot, distance) {
-  const wanted = distance < 6 && bot.mags[2] + bot.reserves[2] > 0
-    ? 2
-    : distance > 9 && bot.mags[1] + bot.reserves[1] > 0
-      ? 1
-      : 0;
+  const wanted = distance > 6 && bot.mags[1] + bot.reserves[1] > 0 ? 1 : 0;
   if (wanted === bot.weapon) return;
   bot.weapon = wanted;
   bot.reloadUntil = 0;
@@ -174,17 +196,33 @@ function updateBot(bot, game, dt, now) {
     }
     input.strafe = brain.strafeDir * (found.distance < FAR_DISTANCE ? 0.85 : 0.35);
 
-    // Waffe nach Entfernung, dann feuern – mit kurzer Reaktionszeit.
+    // Waffe nach Entfernung, dann feuern – träge, in Salven und mit
+    // Zielfehler. Genau das macht die Bots schlagbar.
     chooseWeapon(bot, found.distance);
     const weapon = WEAPONS[bot.weapon];
     const hasAmmo = bot.mags[bot.weapon] > 0 || weapon.infinite;
-    if (hasAmmo && off < AIM_TOLERANCE && now - brain.acquiredAt > 220) {
-      input.fire = true;
+    if (hasAmmo && off < AIM_TOLERANCE && now - brain.acquiredAt > REACTION_MS) {
+      if (now < brain.burstUntil) {
+        input.fire = true;
+      } else if (now >= brain.nextBurstAt) {
+        brain.burstUntil = now + BURST_MS;
+        brain.nextBurstAt = brain.burstUntil + burstPause();
+        input.fire = true;
+      }
+      if (input.fire) {
+        // Zielfehler: Die Streuung rechnet der Server, hier kommt der grobe
+        // Fehler dazu – auf Distanz geht dadurch viel daneben.
+        bot.yaw = normalizeAngle(bot.yaw + (Math.random() - 0.5) * 2 * AIM_JITTER);
+        bot.input.yaw = bot.yaw;
+      }
     } else if (!hasAmmo && bot.mags[bot.weapon] === 0 && bot.reserves[bot.weapon] <= 0) {
       bot.weapon = 0; // Pistole hat unendlich Munition
       bot.reloadUntil = 0;
       bot.reloadWeapon = -1;
     }
+    // Bots laufen etwas gemächlicher als Menschen.
+    input.forward *= SPEED_FACTOR;
+    input.strafe *= SPEED_FACTOR;
     return;
   }
 
@@ -216,7 +254,7 @@ function updateBot(bot, game, dt, now) {
   }
 
   turnTowards(bot, Math.atan2(dz, dx), dt);
-  input.forward = dist > 2 ? 0.85 : 0.5;
+  input.forward = (dist > 2 ? 0.85 : 0.5) * SPEED_FACTOR;
   // Ab und zu hüpft die Richtung leicht, damit Bots nicht wie Roboter laufen.
   if (now >= brain.nextStrafeAt) {
     brain.nextStrafeAt = now + 900 + Math.random() * 1400;
