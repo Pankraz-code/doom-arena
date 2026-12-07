@@ -371,6 +371,7 @@ async function join(page, name) {
     !(Math.abs(results.swipe?.delta) > 0.3) ||
     results.fireButton?.pressed !== true ||
     !(results.fireButton?.ammoAfter < results.fireButton?.ammoBefore) ||
+    results.mutual?.desktopScoreboard !== results.mutual?.desktopSees - results.mutual?.bots ||
     results.mutual?.desktopSees < 2 ||
     results.mutual?.mobileSees < 2 ||
     !(results.mutual?.bots >= 1) ||

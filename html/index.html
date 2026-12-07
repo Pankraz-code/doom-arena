@@ -4699,14 +4699,17 @@ kbd {
     }
 
     renderScoreboard(players, selfId) {
-      const sorted = [...players].sort((a, b) => {
+      // Server-Bots spielen mit, tauchen in der Bestenliste aber nicht auf –
+      // dort stehen nur echte Spieler.
+      const humans = players.filter((p) => !p.bot);
+      const sorted = [...humans].sort((a, b) => {
         if (b.score !== a.score) return b.score - a.score;
         if (b.kills !== a.kills) return b.kills - a.kills;
         return a.name.localeCompare(b.name);
       });
 
       const key = sorted.map((p) => `${p.id}:${p.score}:${p.kills}:${p.hp}:${p.alive}`).join('|');
-      this.el.playerCount.textContent = `${players.length}/12`;
+      this.el.playerCount.textContent = `${humans.length}/12`;
       if (key === this.lastScoreKey) return;
       this.lastScoreKey = key;
 

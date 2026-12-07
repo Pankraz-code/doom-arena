@@ -6,6 +6,16 @@ Kein Build-Schritt, kein Bundler, keine externen Assets: HTML5-Canvas + JavaScri
 
 ![Desktop-Ansicht](docs/screenshot-desktop.png)
 
+## Wo wird gespielt?
+
+| Adresse | Was läuft dort |
+| --- | --- |
+| **https://pankraz-code.github.io/doom-arena/** | GitHub Pages – nur die **Website** (HTML/JS). Verbindet sich automatisch mit dem Spielserver auf Render. |
+| **https://doom-arena.onrender.com/** | Render – der **Spielserver** (WebSocket, autoritative Simulation). Liefert dieselbe Seite auch selbst aus. |
+
+Beide Adressen funktionieren zum Spielen; GitHub Pages ist die schnelle, immer erreichbare Seite,
+Render ist der Rechner, auf dem die Runde tatsächlich läuft.
+
 ---
 
 ## Inhalt
@@ -37,7 +47,8 @@ Kein Build-Schritt, kein Bundler, keine externen Assets: HTML5-Canvas + JavaScri
 - **Drei Waffen** mit eigenem Munitionssystem, Nachladezeiten und HUD-Symbol
 - **Munitionskisten** auf der Karte (Respawn alle 12 Sekunden)
 - **Bots**: Der Server setzt 3 eigene Gegner ins Spiel (KI mit Anvisieren, Ausweichen,
-  Waffenwahl nach Entfernung). Sie weichen automatisch, sobald echte Spieler den Platz brauchen
+  Waffenwahl nach Entfernung). Sie weichen automatisch, sobald echte Spieler den Platz brauchen,
+  und stehen **nicht** in der Bestenliste – dort sind nur echte Spieler
 - **Loot-Drops**: Jeder Abschuss hinterlässt ein **Medkit** (+40 HP) und meistens Munition –
   einfach darüberlaufen zum Aufsammeln
 - **Sichtbare Schüsse**: Schüsse anderer Spieler und Bots zeigen Mündungsfeuer und eine
