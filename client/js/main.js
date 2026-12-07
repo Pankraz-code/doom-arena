@@ -68,8 +68,6 @@
   let rejoinPending = false;
   /** Countdown bis der Wiedereinstieg nach dem Tod erlaubt ist. */
   let respawnWaitTimer = null;
-  /** Läuft gerade ein Verbindungsaufbau (Maus schon übernommen)? */
-  let joinPending = false;
 
   function clearRespawnWait() {
     if (respawnWaitTimer) clearInterval(respawnWaitTimer);
@@ -79,12 +77,6 @@
   function connect() {
     // Während der Wartezeit nach dem Tod (COUNTDOWN im Menü) gesperrt.
     if (rejoinPending && joinBtn.disabled) return;
-
-    // Der Klick auf den Button ist die Nutzer-Geste, die der Browser für die
-    // Mausübernahme verlangt: Danach dreht die Maus unbegrenzt weiter, ohne
-    // dass man erst ins Spielfeld klicken muss.
-    joinPending = true;
-    input.requestMouseCapture();
 
     const name = (nameInput.value || '').trim().slice(0, CONFIG.PLAYER.maxNameLength);
     pendingName = name || 'Spieler';
@@ -161,7 +153,6 @@
     if (msg.t === 'respawned') {
       clearRespawnWait();
       rejoinPending = false;
-      joinPending = false;
       joinBtn.disabled = false;
       joinBtn.textContent = 'SPIELEN';
       hud.hideError();
@@ -171,12 +162,11 @@
       game.resume();
       game.onMessage(msg);
       // Maus-Zielen läuft ohne Pointer Lock – kurzer Hinweis genügt.
-      if (!input.touchMode) hud.setStatus('Maus = umsehen · Klick = feuern · Esc = Maus frei', 2600);
+      if (!input.touchMode) hud.setStatus('Klick ins Bild, um mit der Maus zu zielen', 2600);
       return;
     }
 
     if (msg.t === 'welcome') {
-      joinPending = false;
       joinBtn.disabled = false;
       hud.hideError();
       hud.hideStatus();
@@ -191,7 +181,6 @@
     }
 
     if (msg.t === 'error') {
-      joinPending = false;
       joinBtn.disabled = false;
       // Fehlerfenster bedienbar machen: Maus wieder freigeben.
       input.releasePointer();
@@ -209,7 +198,6 @@
   }
 
   function handleClose(event, wasConnected) {
-    joinPending = false;
     joinBtn.disabled = false;
     input.releasePointer();
     if (!wasConnected) {
@@ -339,9 +327,7 @@
   // was beim Spielen gesetzt wurde (Zielen, Feuern).
   const menuEl = document.getElementById('menu');
   const idleWatcher = setInterval(() => {
-    if (!joinPending && !menuEl.classList.contains('hidden') && document.pointerLockElement) {
-      input.releasePointer();
-    }
+    if (!menuEl.classList.contains('hidden') && document.pointerLockElement) input.releasePointer();
   }, 500);
   window.addEventListener('beforeunload', () => clearInterval(idleWatcher));
 

@@ -11,8 +11,8 @@
  *   Enter           schießen       Feuer-Button        schießen
  *   1 / 2 / 3       Waffe          Buttons 1/2/3       Waffe
  *   R               nachladen      Nachlade-Button     nachladen
- *   Maus            umsehen + feuern, ohne vorher irgendwo hineinzuklicken
- *                   (nur die Bewegung zählt – nichts dreht von selbst weiter)
+ *   Maus            Klick ins Bild übernimmt die Maus (unbegrenztes Drehen,
+ *                   nichts läuft nach); Esc gibt sie wieder frei
  *   Shift           sprinten
  *
  * Die Touch-Steuerung wird automatisch aktiviert, wenn kein Keyboard bzw. kein
@@ -165,13 +165,16 @@
         this.joystick = { x: 0, y: 0, active: false };
       });
 
-      // --- Maus: Umsehen + Feuern ohne vorheriges Hineinklicken -------------
-      // Kein Pointer Lock: Die Maus bleibt ein normaler Zeiger, das Umsehen
-      // läuft über die Bewegung (siehe mousemove). Damit funktionieren Klicks
-      // auf Menüs, Buttons und Browser jederzeit – auch nach dem Tod.
+      // --- Maus: Klick ins Bild übernimmt die Maus --------------------------
+      // Der erste Klick ins Spielfeld fordert den Pointer Lock an (nur so
+      // erlaubt der Browser unbegrenztes Drehen). Davor und nach Esc dreht die
+      // Sicht weiterhin über die bloße Mausbewegung – nur eben bis zum Rand.
       this.canvas.addEventListener('mousedown', (e) => {
         firstInput();
         if (this.touchMode) return;
+
+        // Klick ins Bild = Maus übernehmen (Nutzer-Geste des Browsers).
+        if (!this.pointerLocked) this.requestMouseCapture();
 
         // Rechtsklick = zielen (Kimme und Korn).
         if (e.button === 2) {
@@ -449,10 +452,9 @@
     /**
      * Maus für das Spiel übernehmen (Pointer Lock).
      *
-     * Muss aus einer echten Nutzer-Geste heraus aufgerufen werden – der Klick
-     * auf "SPIELEN" erledigt beides: beitreten und Maus übernehmen. Danach
-     * dreht die Maus unbegrenzt weiter, auch wenn der Zeiger an den Bildrand
-     * stößt, und nichts läuft von selbst nach.
+     * Muss aus einer echten Nutzer-Geste heraus aufgerufen werden (Klick ins
+     * Spielfeld). Danach dreht die Maus unbegrenzt weiter, auch wenn der Zeiger
+     * an den Bildrand stößt, und nichts läuft von selbst nach.
      *
      * @returns {Promise<boolean>} true, wenn die Maus übernommen wurde
      */
