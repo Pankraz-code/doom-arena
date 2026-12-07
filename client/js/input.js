@@ -22,8 +22,10 @@
   'use strict';
 
   const TURN_SPEED = 2.7; // Radiant/Sekunde bei Pfeiltasten
-  const MOUSE_SENS = 0.0022;
-  const MAX_PITCH = 0.34;
+  const MOUSE_SENS = 0.0022; // Umsehen mit der Maus (Standard: Zielführung)
+  // Blickneigung: bis fast senkrecht nach oben/unten (nur Optik).
+  const MAX_PITCH = 1.15;
+  const PITCH_KEY_SPEED = 1.6; // Radiant/Sekunde bei Pfeil hoch/runter
 
   class Input {
     /**
@@ -155,7 +157,10 @@
         firstInput();
         if (this.touchMode) return;
         if (!this.pointerLocked && this.canvas.requestPointerLock) {
+          // Erster Klick: Maus-Zielen aktivieren und gleich feuern, damit
+          // sich der Klick nicht "verloren" anfühlt.
           this.canvas.requestPointerLock();
+          if (e.button === 0) this.fire = true;
           return;
         }
         if (e.button === 0) this.fire = true;
@@ -174,8 +179,10 @@
 
       root.addEventListener('mousemove', (e) => {
         if (!this.pointerLocked) return;
+        // Maus nach rechts = nach rechts sehen, Maus nach oben = nach oben
+        // sehen (nicht umgekehrt).
         this.yaw += (e.movementX || 0) * MOUSE_SENS;
-        this.pitch -= (e.movementY || 0) * MOUSE_SENS * 0.6;
+        this.pitch -= (e.movementY || 0) * MOUSE_SENS * 0.75;
         this.clampPitch();
       });
 
@@ -336,11 +343,12 @@
       if (this.keys.has('ArrowRight')) turn += 1;
       if (turn !== 0) this.yaw += turn * TURN_SPEED * dt;
 
+      // Pfeil hoch = nach oben sehen, Pfeil runter = nach unten sehen.
       let look = 0;
       if (this.keys.has('ArrowUp')) look += 1;
       if (this.keys.has('ArrowDown')) look -= 1;
       if (look !== 0) {
-        this.pitch -= look * dt * 1.2;
+        this.pitch += look * dt * PITCH_KEY_SPEED;
         this.clampPitch();
       }
     }

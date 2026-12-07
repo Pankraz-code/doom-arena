@@ -540,6 +540,81 @@
     return { width: w, height: h, pixels: new Uint32Array(data.buffer.slice(0)) };
   }
 
+  /**
+   * Loot-Sprite für Drops: Medkit (weißer Kasten mit rotem Kreuz) oder
+   * Munitionsbox. Wird vom Renderer als Billboard über dem Boden gezeichnet.
+   */
+  function bakeLootSprite(kind) {
+    const isMed = kind === 'medkit';
+    const w = isMed ? 44 : 40;
+    const h = isMed ? 36 : 30;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+
+    if (isMed) {
+      // Koffer
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#f4f6f8');
+      grad.addColorStop(0.55, '#d7dde3');
+      grad.addColorStop(1, '#a9b3bd');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(3, 6, w - 6, h - 8, 4);
+      else ctx.rect(3, 6, w - 6, h - 8);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(12,16,20,0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Griff
+      ctx.strokeStyle = '#2b333d';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(w / 2 - 7, 6);
+      ctx.lineTo(w / 2 - 7, 2);
+      ctx.lineTo(w / 2 + 7, 2);
+      ctx.lineTo(w / 2 + 7, 6);
+      ctx.stroke();
+
+      // rotes Kreuz
+      ctx.fillStyle = '#e23a3a';
+      ctx.fillRect(w / 2 - 4, 12, 8, 16);
+      ctx.fillRect(w / 2 - 11, 17, 22, 6);
+
+      // Glanzkante
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.fillRect(4, 8, w - 8, 2);
+    } else {
+      const main = kind === 'shotgun' ? '#b8412c' : '#8c7d28';
+      const dark = kind === 'shotgun' ? '#5e1c11' : '#4a4110';
+      const light = kind === 'shotgun' ? '#d9634a' : '#b6a63a';
+
+      const grad = ctx.createLinearGradient(0, 4, 0, h);
+      grad.addColorStop(0, light);
+      grad.addColorStop(1, main);
+      ctx.fillStyle = grad;
+      ctx.fillRect(3, 6, w - 6, h - 8);
+      ctx.strokeStyle = 'rgba(10,13,18,0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(3, 6, w - 6, h - 8);
+
+      // Deckel + Patronen
+      ctx.fillStyle = dark;
+      ctx.fillRect(3, 6, w - 6, 5);
+      ctx.fillStyle = '#e8d48a';
+      for (let i = 0; i < 4; i++) {
+        ctx.fillRect(7 + i * 7, 14, 4, 8);
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(4, h - 7, w - 8, 3);
+    }
+
+    const data = ctx.getImageData(0, 0, w, h).data;
+    return { width: w, height: h, pixels: new Uint32Array(data.buffer.slice(0)) };
+  }
+
   /** Farbe abdunkeln/aufhellen (Faktor 0..1.5). */
   function shade(color, factor) {
     let r;
@@ -566,6 +641,7 @@
     buildCeiling,
     bakePlayerSprite,
     bakeCrateSprite,
+    bakeLootSprite,
     pack,
     TEXTURE_SIZE,
     FLOOR_SIZE,

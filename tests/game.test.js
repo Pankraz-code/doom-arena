@@ -398,3 +398,118 @@ test('Manipulierte Eingaben (NaN, Unendlich) werden abgefangen', () => {
   assert.ok(Number.isFinite(p.x) && Number.isFinite(p.z), 'Position muss endlich bleiben');
   assert.ok(p.x > 0 && p.x < 32 && p.z > 0 && p.z < 32, 'Spieler bleibt auf der Karte');
 });
+
+// ---------------------------------------------------------------------------
+// Bots und Loot-Drops
+// ---------------------------------------------------------------------------
+
+const MAP = require('../shared/map.js');
+const { updateBot } = require('../server/bots.js');
+
+test('Bots füllen das Spiel und sind im Snapshot als Bots markiert', () => {
+  const h = createHarness();
+  assert.strictEqual(h.game.startBots(3), 3);
+  assert.strictEqual(h.game.playerCount, 3);
+  for (const p of h.game.players.values()) assert.strictEqual(p.isBot, true);
+
+  const snap = h.game.buildSnapshot([...h.game.players.keys()][0]);
+  assert.strictEqual(snap.players.length, 3);
+  assert.ok(snap.players.every((p) => p.bot === true), 'jeder Bot ist als bot markiert');
+});
+
+test('Ein voller Server schickt einen Bot weg, statt Menschen abzuweisen', () => {
+  const h = createHarness();
+  h.game.startBots(CONFIG.MAX_PLAYERS);
+  assert.strictEqual(h.game.playerCount, CONFIG.MAX_PLAYERS);
+
+  const human = h.game.addPlayer('Mensch');
+  assert.ok(human, 'Mensch muss Platz bekommen');
+  assert.strictEqual(human.isBot, false);
+  assert.strictEqual(h.game.playerCount, CONFIG.MAX_PLAYERS);
+  assert.strictEqual(h.game.botCount, CONFIG.MAX_PLAYERS - 1);
+});
+
+test('Bots laufen los (Bewegung über dieselbe Physik wie Menschen)', () => {
+  const h = createHarness();
+  h.game.startBots(2);
+  const bot = [...h.game.players.values()][0];
+  const startX = bot.x;
+  const startZ = bot.z;
+
+  h.ticks(150); // 2,5 Sekunden
+  const moved = Math.hypot(bot.x - startX, bot.z - startZ);
+  assert.ok(moved > 0.2, `Bot muss sich bewegen, war aber nur ${moved.toFixed(2)} Zellen unterwegs`);
+  assert.ok(bot.x > 0 && bot.x < MAP.WIDTH && bot.z > 0 && bot.z < MAP.HEIGHT);
+});
+
+test('Bot visiert einen sichtbaren Gegner an und feuert', () => {
+  const h = createHarness();
+  const bot = h.game.addPlayer('Bot', { isBot: true });
+  const target = h.game.addPlayer('Ziel');
+
+  const spawn = MAP.SPAWN_POINTS[0];
+  placePlayer(bot, spawn.x, spawn.z, 0);
+
+  // Richtung mit freier Sichtlinie suchen und das Ziel dort hinstellen.
+  let placed = false;
+  for (let i = 0; i < 32 && !placed; i++) {
+    const angle = (i / 32) * Math.PI * 2;
+    const hit = MAP.castRay(spawn.x, spawn.z, Math.cos(angle), Math.sin(angle), 5);
+    if (hit.hit) continue;
+    placePlayer(target, spawn.x + Math.cos(angle) * 4, spawn.z + Math.sin(angle) * 4, 0);
+    placed = true;
+  }
+  assert.ok(placed, 'freie Sichtlinie gefunden');
+
+  let fired = false;
+  for (let step = 0; step < 40 && !fired; step++) {
+    h.advance(50);
+    updateBot(bot, h.game, 0.05, h.clock.now);
+    if (bot.input.fire) fired = true;
+  }
+  assert.ok(fired, 'Bot muss auf einen sichtbaren Gegner schießen');
+});
+
+test('Beim Tod fällt ein Medkit und steht im Snapshot', () => {
+  const h = createHarness();
+  const victim = h.game.addPlayer('Opfer');
+  const killer = h.game.addPlayer('Schütze');
+  placePlayer(victim, 5.5, 5.5, 0);
+
+  h.game.killPlayer(victim, killer, 0, h.clock.now);
+
+  const medkit = h.game.loot.find((l) => l.kind === 'medkit');
+  assert.ok(medkit, 'Medkit wurde fallen gelassen');
+  assert.ok(Math.abs(medkit.x - 5.5) < 1e-6 && Math.abs(medkit.z - 5.5) < 1e-6);
+
+  const snap = h.game.buildSnapshot(killer.id);
+  assert.ok(snap.loot.some((l) => l.kind === 'medkit'), 'Loot steht im Snapshot');
+  assert.ok(snap.loot.every((l) => typeof l.ttl === 'number'));
+});
+
+test('Medkit heilt beim Aufsammeln und verschwindet', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Verletzter');
+  placePlayer(p, 5.5, 5.5, 0);
+  p.hp = 40;
+
+  const item = h.game.spawnLoot(p.x, p.z, 'medkit');
+  h.ticks(1);
+
+  assert.strictEqual(p.hp, 40 + CONFIG.LOOT.MEDKIT_HEAL);
+  assert.strictEqual(h.game.loot.some((l) => l.id === item.id), false, 'Drop wurde aufgesammelt');
+  const pickup = h.messagesOf('pickup', p.id).find((e) => e.msg.kind === 'medkit');
+  assert.ok(pickup, 'Pickup-Nachricht mit kind=medkit');
+  assert.strictEqual(pickup.msg.hp, p.hp);
+});
+
+test('Loot verschwindet nach seiner Lebenszeit', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Sammler');
+  placePlayer(p, 1.5, 1.5, 0);
+  h.game.spawnLoot(20.5, 20.5, 'medkit');
+
+  h.advance(CONFIG.LOOT.LIFETIME_MS + 500);
+  h.ticks(1);
+  assert.strictEqual(h.game.loot.length, 0, 'abgelaufener Loot wird entfernt');
+});

@@ -37,6 +37,9 @@
       this.self = null;
       this.players = new Map();
       this.crates = [];
+      this.loot = [];
+      // Leuchtspuren fremder Schüsse: {ax, az, bx, bz, life, weapon}
+      this.tracers = [];
       this.localWeapon = 0;
 
       this.lastFrame = 0;
@@ -172,12 +175,22 @@
           break;
         }
         case 'pickup': {
+          this.audio.pickup();
+          const source = msg.x != null
+            ? { x: msg.x, z: msg.z }
+            : this.crates.find((c) => c.id === msg.crate);
+
+          if (msg.kind === 'medkit') {
+            this.hud.addToast(`+${msg.amount} HP`);
+            if (this.self && msg.hp != null) this.self.hp = msg.hp;
+            if (source && this.particles) this.particles.spawnPickup(source.x, source.z, 0.24, [255, 90, 90]);
+            break;
+          }
+
           const weapon = WEAPONS[msg.weapon];
           this.hud.addToast(`+${msg.amount} ${weapon ? weapon.name : 'Munition'}`);
-          this.audio.pickup();
-          const crate = this.crates.find((c) => c.id === msg.crate);
-          if (crate && this.particles) {
-            this.particles.spawnPickup(crate.x, crate.z, 0.22, msg.weapon === 2 ? [255, 140, 110] : [255, 230, 150]);
+          if (source && this.particles) {
+            this.particles.spawnPickup(source.x, source.z, 0.22, msg.weapon === 2 ? [255, 140, 110] : [255, 230, 150]);
           }
           break;
         }
@@ -230,8 +243,9 @@
         if (!seen.has(id)) this.players.delete(id);
       }
 
-      // --- Kisten ----------------------------------------------------------
+      // --- Kisten und Loot-Drops -------------------------------------------
       this.crates = msg.crates || [];
+      this.loot = msg.loot || [];
 
       // --- Eigener Zustand -------------------------------------------------
       const you = msg.you;
@@ -271,27 +285,44 @@
       this.hud.update(msg, this.selfId, this.localWeapon);
     }
 
-    /** Schuss eines Mitspielers: hörbar und sichtbar machen. */
+    /** Schuss eines Mitspielers: hörbar und als Leuchtspur sichtbar machen. */
     onRemoteShot(msg) {
       if (msg.id === this.selfId || !this.self) return;
+
+      const weapon = WEAPONS[msg.weapon | 0];
+      const dirX = Math.cos(msg.yaw);
+      const dirZ = Math.sin(msg.yaw);
+      // Mündung etwas vor der Körpermitte, in Blickrichtung der Figur
+      const ox = msg.x + dirX * 0.35;
+      const oz = msg.z + dirZ * 0.35;
+
+      // Leuchtspur bis zum Einschlag – auch auf große Entfernung sichtbar.
+      if (weapon) {
+        const hit = MAP.castRay(ox, oz, dirX, dirZ, weapon.range);
+        const end = hit.hit ? Math.max(0.5, hit.dist - 0.06) : weapon.range;
+        this.tracers.push({
+          ax: ox,
+          az: oz,
+          bx: ox + dirX * end,
+          bz: oz + dirZ * end,
+          life: 1,
+          weapon: msg.weapon | 0,
+        });
+        if (this.tracers.length > 40) this.tracers.shift();
+      }
+
       const dx = msg.x - this.self.x;
       const dz = msg.z - this.self.z;
       const distance = Math.hypot(dx, dz);
-      if (distance > 26) return;
+      if (distance > 30) return; // Sound nur in Hörweite
 
       const angleTo = Math.atan2(dz, dx) - this.self.yaw;
       const pan = Math.max(-1, Math.min(1, Math.sin(angleTo) * 0.9));
       this.audio.distantShot(msg.weapon | 0, distance, pan);
 
       if (this.particles) {
-        // Mündungsfeuer an der Figur (etwas vor der Körpermitte)
-        const fwd = 0.35;
-        this.particles.spawnMuzzle(
-          msg.x + Math.cos(msg.yaw) * fwd,
-          msg.z + Math.sin(msg.yaw) * fwd,
-          0.52
-        );
-        this.spawnShotEffects({ x: msg.x + Math.cos(msg.yaw) * fwd, z: msg.z + Math.sin(msg.yaw) * fwd, yaw: msg.yaw }, WEAPONS[msg.weapon | 0], true);
+        this.particles.spawnMuzzle(ox, oz, 0.52);
+        this.spawnShotEffects({ x: ox, z: oz, yaw: msg.yaw }, weapon, true);
       }
     }
 
@@ -347,6 +378,10 @@
       this.shake.z -= this.shake.z * decay;
       this.shake.y -= this.shake.y * decay;
       this.slide = Math.max(0, this.slide - dt * 9);
+      // Leuchtspuren ausblenden (nach ~220 ms verschwunden)
+      if (this.tracers.length > 0) {
+        this.tracers = this.tracers.filter((t) => (t.life -= dt * 4.5) > 0);
+      }
 
       this.sendInputIfDue(dt);
       this.render(dt, now);
@@ -518,6 +553,8 @@
         camera: { x: self.x, z: self.z, yaw: self.yaw, pitch: self.pitch, bob },
         players: visiblePlayers,
         crates: this.crates,
+        loot: this.loot,
+        tracers: this.tracers,
         weapon: this.localWeapon,
         flash: this.flash,
         recoil: this.recoil,

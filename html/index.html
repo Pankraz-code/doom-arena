@@ -1314,7 +1314,7 @@ kbd {
      * verbindet sich der Browser beim Start automatisch dorthin - niemand
      * muss dann einen eigenen Server starten.
      */
-    DEFAULT_SERVER: '',
+    DEFAULT_SERVER: 'wss://doom-arena.onrender.com/ws',
 
     /** Beim Laden sofort dem DEFAULT_SERVER beitreten (ohne Klick). */
     AUTO_JOIN: true,
@@ -1327,7 +1327,7 @@ kbd {
       acceleration: 26, // Annäherung an Zielgeschwindigkeit
       friction: 14,
       maxHealth: 100,
-      maxPitch: 0.38, // nur Optik, Treffer werden horizontal geprüft
+      maxPitch: 1.15, // volle Blickneigung nach oben/unten (nur Optik; Treffer zählen horizontal)
       maxNameLength: 14,
     },
 
@@ -1338,6 +1338,21 @@ kbd {
     FOV_DEG: 78,
     RENDER_COLUMNS: 620, // Raycasting-Auflösung (wird hochskaliert)
     MAX_VIEW_DISTANCE: 26,
+
+    // --- Bots (Server-KI) ---------------------------------------------------
+    BOTS: 3, // Anzahl Bots, die der Server selbst ins Spiel setzt (0 = aus)
+    BOT_NAMES: [
+      'Ravager', 'Nova', 'Bishop', 'Havoc', 'Ripley', 'Vex', 'Slayer', 'Kilo',
+    ],
+
+    // --- Loot (Drops beim Tod) ----------------------------------------------
+    LOOT: {
+      MEDKIT_HEAL: 40, // Heilung durch ein Medkit
+      LIFETIME_MS: 30000, // so lange bleibt ein Drop liegen
+      AMMO_CHANCE: 0.85, // Chance auf zusätzliche Munition im Drop
+      MAX: 24, // Obergrenze gleichzeitig liegender Drops
+      PICKUP_RADIUS: 0.8,
+    },
 
     // --- Munitionskisten ----------------------------------------------------
     CRATE_RESPAWN_MS: 12000,
@@ -2358,6 +2373,81 @@ kbd {
     return { width: w, height: h, pixels: new Uint32Array(data.buffer.slice(0)) };
   }
 
+  /**
+   * Loot-Sprite für Drops: Medkit (weißer Kasten mit rotem Kreuz) oder
+   * Munitionsbox. Wird vom Renderer als Billboard über dem Boden gezeichnet.
+   */
+  function bakeLootSprite(kind) {
+    const isMed = kind === 'medkit';
+    const w = isMed ? 44 : 40;
+    const h = isMed ? 36 : 30;
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+
+    if (isMed) {
+      // Koffer
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#f4f6f8');
+      grad.addColorStop(0.55, '#d7dde3');
+      grad.addColorStop(1, '#a9b3bd');
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      if (ctx.roundRect) ctx.roundRect(3, 6, w - 6, h - 8, 4);
+      else ctx.rect(3, 6, w - 6, h - 8);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(12,16,20,0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Griff
+      ctx.strokeStyle = '#2b333d';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(w / 2 - 7, 6);
+      ctx.lineTo(w / 2 - 7, 2);
+      ctx.lineTo(w / 2 + 7, 2);
+      ctx.lineTo(w / 2 + 7, 6);
+      ctx.stroke();
+
+      // rotes Kreuz
+      ctx.fillStyle = '#e23a3a';
+      ctx.fillRect(w / 2 - 4, 12, 8, 16);
+      ctx.fillRect(w / 2 - 11, 17, 22, 6);
+
+      // Glanzkante
+      ctx.fillStyle = 'rgba(255,255,255,0.55)';
+      ctx.fillRect(4, 8, w - 8, 2);
+    } else {
+      const main = kind === 'shotgun' ? '#b8412c' : '#8c7d28';
+      const dark = kind === 'shotgun' ? '#5e1c11' : '#4a4110';
+      const light = kind === 'shotgun' ? '#d9634a' : '#b6a63a';
+
+      const grad = ctx.createLinearGradient(0, 4, 0, h);
+      grad.addColorStop(0, light);
+      grad.addColorStop(1, main);
+      ctx.fillStyle = grad;
+      ctx.fillRect(3, 6, w - 6, h - 8);
+      ctx.strokeStyle = 'rgba(10,13,18,0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.strokeRect(3, 6, w - 6, h - 8);
+
+      // Deckel + Patronen
+      ctx.fillStyle = dark;
+      ctx.fillRect(3, 6, w - 6, 5);
+      ctx.fillStyle = '#e8d48a';
+      for (let i = 0; i < 4; i++) {
+        ctx.fillRect(7 + i * 7, 14, 4, 8);
+      }
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(4, h - 7, w - 8, 3);
+    }
+
+    const data = ctx.getImageData(0, 0, w, h).data;
+    return { width: w, height: h, pixels: new Uint32Array(data.buffer.slice(0)) };
+  }
+
   /** Farbe abdunkeln/aufhellen (Faktor 0..1.5). */
   function shade(color, factor) {
     let r;
@@ -2384,6 +2474,7 @@ kbd {
     buildCeiling,
     bakePlayerSprite,
     bakeCrateSprite,
+    bakeLootSprite,
     pack,
     TEXTURE_SIZE,
     FLOOR_SIZE,
@@ -2634,8 +2725,10 @@ kbd {
   'use strict';
 
   const TURN_SPEED = 2.7; // Radiant/Sekunde bei Pfeiltasten
-  const MOUSE_SENS = 0.0022;
-  const MAX_PITCH = 0.34;
+  const MOUSE_SENS = 0.0022; // Umsehen mit der Maus (Standard: Zielführung)
+  // Blickneigung: bis fast senkrecht nach oben/unten (nur Optik).
+  const MAX_PITCH = 1.15;
+  const PITCH_KEY_SPEED = 1.6; // Radiant/Sekunde bei Pfeil hoch/runter
 
   class Input {
     /**
@@ -2767,7 +2860,10 @@ kbd {
         firstInput();
         if (this.touchMode) return;
         if (!this.pointerLocked && this.canvas.requestPointerLock) {
+          // Erster Klick: Maus-Zielen aktivieren und gleich feuern, damit
+          // sich der Klick nicht "verloren" anfühlt.
           this.canvas.requestPointerLock();
+          if (e.button === 0) this.fire = true;
           return;
         }
         if (e.button === 0) this.fire = true;
@@ -2786,8 +2882,10 @@ kbd {
 
       root.addEventListener('mousemove', (e) => {
         if (!this.pointerLocked) return;
+        // Maus nach rechts = nach rechts sehen, Maus nach oben = nach oben
+        // sehen (nicht umgekehrt).
         this.yaw += (e.movementX || 0) * MOUSE_SENS;
-        this.pitch -= (e.movementY || 0) * MOUSE_SENS * 0.6;
+        this.pitch -= (e.movementY || 0) * MOUSE_SENS * 0.75;
         this.clampPitch();
       });
 
@@ -2948,11 +3046,12 @@ kbd {
       if (this.keys.has('ArrowRight')) turn += 1;
       if (turn !== 0) this.yaw += turn * TURN_SPEED * dt;
 
+      // Pfeil hoch = nach oben sehen, Pfeil runter = nach unten sehen.
       let look = 0;
       if (this.keys.has('ArrowUp')) look += 1;
       if (this.keys.has('ArrowDown')) look -= 1;
       if (look !== 0) {
-        this.pitch -= look * dt * 1.2;
+        this.pitch += look * dt * PITCH_KEY_SPEED;
         this.clampPitch();
       }
     }
@@ -3452,6 +3551,16 @@ kbd {
       return this.crateSprites[type] || this.crateSprites.rifle;
     }
 
+    /** Sprite für einen Loot-Drop (zwischengespeichert). */
+    getLootSprite(kind) {
+      if (!this.lootSprites) this.lootSprites = {};
+      const key = kind === 'medkit' ? 'medkit' : kind === 'shotgun' ? 'shotgun' : 'rifle';
+      if (!this.lootSprites[key]) {
+        this.lootSprites[key] = root.Textures.bakeLootSprite(key);
+      }
+      return this.lootSprites[key];
+    }
+
     // --------------------------------------------------------------- Rendern --
 
     /**
@@ -3488,13 +3597,15 @@ kbd {
       const planeZ = Math.cos(cam.yaw) * this.planeLen;
 
       // Horizont verschiebt sich mit Blickneigung, Lauf-Wippen und Wackeln.
-      const horizon = rows / 2 - cam.pitch * rows * 0.85 + (cam.bob || 0) * rows + shake.y * rows;
+      // positive Blickneigung = nach oben schauen: der Horizont wandert nach unten.
+      const horizon = rows / 2 + cam.pitch * rows * 0.85 + (cam.bob || 0) * rows + shake.y * rows;
       const maxView = CONFIG.MAX_VIEW_DISTANCE || 26;
 
       this.drawFloorCeiling(buf, cols, rows, camera, dirX, dirZ, planeX, planeZ, horizon);
       this.castWalls(buf, zbuf, cols, rows, camera, dirX, dirZ, planeX, planeZ, horizon, maxView);
       this.drawEntities(buf, zbuf, cols, rows, view, camera, dirX, dirZ, planeX, planeZ, horizon);
       this.drawParticles(buf, zbuf, cols, rows, view, camera, dirX, dirZ, planeX, planeZ, horizon);
+      this.drawTracers(buf, zbuf, cols, rows, view, camera, dirX, dirZ, planeX, planeZ, horizon);
 
       // Puffer hochskaliert auf den Bildschirm (nearest neighbour = Pixel-Look).
       this.offCtx.putImageData(this.image, 0, 0);
@@ -3709,6 +3820,22 @@ kbd {
           height: CRATE_HEIGHT,
           lift: 0.02,
           shadow: 0.26,
+        });
+      }
+
+      // Loot-Drops (Medkit/Munition): pulsieren leicht, damit sie auffallen.
+      for (const item of view.loot || []) {
+        if (!item || item.x == null || item.z == null) continue;
+        const kind = item.kind || 'medkit';
+        const pulse = kind === 'medkit' ? 1 + Math.sin(time * 4 + (item.id || 0) * 1.7) * 0.08 : 1;
+        list.push({
+          kind: 'loot',
+          x: item.x,
+          z: item.z,
+          sprite: this.getLootSprite(kind),
+          height: (kind === 'medkit' ? 0.3 : 0.24) * pulse,
+          lift: 0.012,
+          shadow: 0.2,
         });
       }
 
@@ -3953,6 +4080,85 @@ kbd {
      * Waffe in der Hand (First-Person-Viewmodel). Wird direkt mit Canvas-2D
      * gezeichnet – mit Verlauf, Griffen und Verschlussbewegung.
      */
+    /**
+     * Leuchtspuren (Tracer) fremder Schüsse: helle Linie von der Waffe des
+     * Schützen bis zum Einschlag, additiv gemischt und mit Z-Buffer-Test,
+     * damit Wände die Spur korrekt verdecken.
+     */
+    drawTracers(buf, zbuf, cols, rows, view, cam, dirX, dirZ, planeX, planeZ, horizon) {
+      const list = view.tracers;
+      if (!list || list.length === 0) return;
+
+      const invDet = 1 / (planeX * dirZ - dirX * planeZ);
+      const lift = 0.42; // Waffenhöhe als Anteil der Raumhöhe
+      const NEAR = 0.22; // nahe Kameralebene (kleiner = näher dran)
+
+      /** Weltpunkt in Kamerakoordinaten (tx = seitlich, depth = nach vorn). */
+      const toCamera = (x, z) => {
+        const relX = x - cam.x;
+        const relZ = z - cam.z;
+        return {
+          tx: invDet * (dirZ * relX - dirX * relZ),
+          depth: invDet * (-planeZ * relX + planeX * relZ),
+        };
+      };
+
+      for (const tr of list) {
+        const life = Math.max(0, Math.min(1, tr.life == null ? 1 : tr.life));
+        if (life <= 0.02) continue;
+
+        let a = toCamera(tr.ax, tr.az);
+        let b = toCamera(tr.bx, tr.bz);
+
+        // Segment an der nahen Ebene abschneiden: Schüsse, die dicht am Spieler
+        // vorbeigehen, sollen trotzdem als Spur zu sehen sein.
+        if (a.depth < NEAR && b.depth < NEAR) continue;
+        if (a.depth < NEAR) {
+          const f = (NEAR - a.depth) / (b.depth - a.depth);
+          a = { tx: a.tx + (b.tx - a.tx) * f, depth: NEAR };
+        } else if (b.depth < NEAR) {
+          const f = (NEAR - b.depth) / (a.depth - b.depth);
+          b = { tx: b.tx + (a.tx - b.tx) * f, depth: NEAR };
+        }
+
+        const ax0 = (cols / 2) * (1 + a.tx / a.depth);
+        const ay0 = horizon + rows / (2 * a.depth) - (rows * lift) / a.depth;
+        const bx0 = (cols / 2) * (1 + b.tx / b.depth);
+        const by0 = horizon + rows / (2 * b.depth) - (rows * lift) / b.depth;
+
+        const span = Math.hypot(bx0 - ax0, by0 - ay0);
+        const steps = Math.max(10, Math.min(180, Math.round(span * 0.8)));
+
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const col = Math.round(ax0 + (bx0 - ax0) * t);
+          const row = Math.round(ay0 + (by0 - ay0) * t);
+          if (col < 0 || col >= cols || row < 0 || row >= rows) continue;
+          const depth = a.depth + (b.depth - a.depth) * t;
+          if (depth >= zbuf[col]) continue; // hinter einer Wand
+
+          // Vorne (nahe der Mündung) hell, zum Einschlag hin ausblendend
+          const strength = life * (0.95 - t * 0.5);
+          for (let d = -1; d <= 1; d++) {
+            const px = col + d;
+            if (px < 0 || px >= cols) continue;
+            if (depth >= zbuf[px]) continue;
+            const w = strength * (d === 0 ? 1 : 0.4);
+            if (w <= 0.02) continue;
+            const idx = row * cols + px;
+            const c = buf[idx];
+            const r0 = c & 255;
+            const g0 = (c >> 8) & 255;
+            const b0 = (c >> 16) & 255;
+            const r = Math.min(255, r0 + (255 - r0) * w);
+            const g = Math.min(255, g0 + (240 - g0) * w);
+            const b = Math.min(255, b0 + (165 - b0) * w);
+            buf[idx] = (255 << 24) | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
+          }
+        }
+      }
+    }
+
     drawWeapon(ctx, view) {
       const w = this.cssWidth;
       const h = this.cssHeight;
@@ -4968,6 +5174,9 @@ kbd {
       this.self = null;
       this.players = new Map();
       this.crates = [];
+      this.loot = [];
+      // Leuchtspuren fremder Schüsse: {ax, az, bx, bz, life, weapon}
+      this.tracers = [];
       this.localWeapon = 0;
 
       this.lastFrame = 0;
@@ -5103,12 +5312,22 @@ kbd {
           break;
         }
         case 'pickup': {
+          this.audio.pickup();
+          const source = msg.x != null
+            ? { x: msg.x, z: msg.z }
+            : this.crates.find((c) => c.id === msg.crate);
+
+          if (msg.kind === 'medkit') {
+            this.hud.addToast(`+${msg.amount} HP`);
+            if (this.self && msg.hp != null) this.self.hp = msg.hp;
+            if (source && this.particles) this.particles.spawnPickup(source.x, source.z, 0.24, [255, 90, 90]);
+            break;
+          }
+
           const weapon = WEAPONS[msg.weapon];
           this.hud.addToast(`+${msg.amount} ${weapon ? weapon.name : 'Munition'}`);
-          this.audio.pickup();
-          const crate = this.crates.find((c) => c.id === msg.crate);
-          if (crate && this.particles) {
-            this.particles.spawnPickup(crate.x, crate.z, 0.22, msg.weapon === 2 ? [255, 140, 110] : [255, 230, 150]);
+          if (source && this.particles) {
+            this.particles.spawnPickup(source.x, source.z, 0.22, msg.weapon === 2 ? [255, 140, 110] : [255, 230, 150]);
           }
           break;
         }
@@ -5161,8 +5380,9 @@ kbd {
         if (!seen.has(id)) this.players.delete(id);
       }
 
-      // --- Kisten ----------------------------------------------------------
+      // --- Kisten und Loot-Drops -------------------------------------------
       this.crates = msg.crates || [];
+      this.loot = msg.loot || [];
 
       // --- Eigener Zustand -------------------------------------------------
       const you = msg.you;
@@ -5202,27 +5422,44 @@ kbd {
       this.hud.update(msg, this.selfId, this.localWeapon);
     }
 
-    /** Schuss eines Mitspielers: hörbar und sichtbar machen. */
+    /** Schuss eines Mitspielers: hörbar und als Leuchtspur sichtbar machen. */
     onRemoteShot(msg) {
       if (msg.id === this.selfId || !this.self) return;
+
+      const weapon = WEAPONS[msg.weapon | 0];
+      const dirX = Math.cos(msg.yaw);
+      const dirZ = Math.sin(msg.yaw);
+      // Mündung etwas vor der Körpermitte, in Blickrichtung der Figur
+      const ox = msg.x + dirX * 0.35;
+      const oz = msg.z + dirZ * 0.35;
+
+      // Leuchtspur bis zum Einschlag – auch auf große Entfernung sichtbar.
+      if (weapon) {
+        const hit = MAP.castRay(ox, oz, dirX, dirZ, weapon.range);
+        const end = hit.hit ? Math.max(0.5, hit.dist - 0.06) : weapon.range;
+        this.tracers.push({
+          ax: ox,
+          az: oz,
+          bx: ox + dirX * end,
+          bz: oz + dirZ * end,
+          life: 1,
+          weapon: msg.weapon | 0,
+        });
+        if (this.tracers.length > 40) this.tracers.shift();
+      }
+
       const dx = msg.x - this.self.x;
       const dz = msg.z - this.self.z;
       const distance = Math.hypot(dx, dz);
-      if (distance > 26) return;
+      if (distance > 30) return; // Sound nur in Hörweite
 
       const angleTo = Math.atan2(dz, dx) - this.self.yaw;
       const pan = Math.max(-1, Math.min(1, Math.sin(angleTo) * 0.9));
       this.audio.distantShot(msg.weapon | 0, distance, pan);
 
       if (this.particles) {
-        // Mündungsfeuer an der Figur (etwas vor der Körpermitte)
-        const fwd = 0.35;
-        this.particles.spawnMuzzle(
-          msg.x + Math.cos(msg.yaw) * fwd,
-          msg.z + Math.sin(msg.yaw) * fwd,
-          0.52
-        );
-        this.spawnShotEffects({ x: msg.x + Math.cos(msg.yaw) * fwd, z: msg.z + Math.sin(msg.yaw) * fwd, yaw: msg.yaw }, WEAPONS[msg.weapon | 0], true);
+        this.particles.spawnMuzzle(ox, oz, 0.52);
+        this.spawnShotEffects({ x: ox, z: oz, yaw: msg.yaw }, weapon, true);
       }
     }
 
@@ -5278,6 +5515,10 @@ kbd {
       this.shake.z -= this.shake.z * decay;
       this.shake.y -= this.shake.y * decay;
       this.slide = Math.max(0, this.slide - dt * 9);
+      // Leuchtspuren ausblenden (nach ~220 ms verschwunden)
+      if (this.tracers.length > 0) {
+        this.tracers = this.tracers.filter((t) => (t.life -= dt * 4.5) > 0);
+      }
 
       this.sendInputIfDue(dt);
       this.render(dt, now);
@@ -5449,6 +5690,8 @@ kbd {
         camera: { x: self.x, z: self.z, yaw: self.yaw, pitch: self.pitch, bob },
         players: visiblePlayers,
         crates: this.crates,
+        loot: this.loot,
+        tracers: this.tracers,
         weapon: this.localWeapon,
         flash: this.flash,
         recoil: this.recoil,
@@ -5582,6 +5825,14 @@ kbd {
 
   const game = new window.ClientGame({ canvas, renderer, hud, audio, input, net });
 
+  /**
+   * Wird die Seite gerade lokal geöffnet (Entwicklung, LAN-Test)? Dann bleibt
+   * der Client beim eigenen Server, auch wenn ein öffentlicher eingetragen ist.
+   */
+  function isLocalPage() {
+    return /^(localhost|127.0.0.1|::1|[::1])$/i.test(window.location.hostname);
+  }
+
   /** Startet eine Verbindung mit dem eingegebenen Namen und Server. */
   let pendingName = '';
 
@@ -5593,7 +5844,7 @@ kbd {
     // > derselbe Host, von dem die Seite geladen wurde.
     const typed = (serverInput.value || '').trim();
     const query = new URLSearchParams(window.location.search).get('server');
-    const url = Net.resolveUrl(typed || query || Net.centralUrl() || '');
+    const url = Net.resolveUrl(typed || query || (isLocalPage() ? '' : Net.centralUrl()) || '');
 
     try {
       localStorage.setItem('doom-arena-name', pendingName);
@@ -5763,7 +6014,7 @@ kbd {
   // ---------------------------------------------------------------------------
   // Ist in shared/config.js ein DEFAULT_SERVER eingetragen (z. B. der eine
   // öffentliche Server), verbindet sich der Browser beim Laden von selbst.
-  const centralUrl = Net.centralUrl();
+  const centralUrl = isLocalPage() ? '' : Net.centralUrl();
   if (centralUrl) {
     serverInput.placeholder = `automatisch: ${centralUrl}`;
     if (CONFIG.AUTO_JOIN !== false && window.location.protocol !== 'file:') {

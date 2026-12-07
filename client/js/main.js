@@ -54,6 +54,14 @@
 
   const game = new window.ClientGame({ canvas, renderer, hud, audio, input, net });
 
+  /**
+   * Wird die Seite gerade lokal geöffnet (Entwicklung, LAN-Test)? Dann bleibt
+   * der Client beim eigenen Server, auch wenn ein öffentlicher eingetragen ist.
+   */
+  function isLocalPage() {
+    return /^(localhost|127.0.0.1|::1|[::1])$/i.test(window.location.hostname);
+  }
+
   /** Startet eine Verbindung mit dem eingegebenen Namen und Server. */
   let pendingName = '';
 
@@ -65,7 +73,7 @@
     // > derselbe Host, von dem die Seite geladen wurde.
     const typed = (serverInput.value || '').trim();
     const query = new URLSearchParams(window.location.search).get('server');
-    const url = Net.resolveUrl(typed || query || Net.centralUrl() || '');
+    const url = Net.resolveUrl(typed || query || (isLocalPage() ? '' : Net.centralUrl()) || '');
 
     try {
       localStorage.setItem('doom-arena-name', pendingName);
@@ -235,7 +243,7 @@
   // ---------------------------------------------------------------------------
   // Ist in shared/config.js ein DEFAULT_SERVER eingetragen (z. B. der eine
   // öffentliche Server), verbindet sich der Browser beim Laden von selbst.
-  const centralUrl = Net.centralUrl();
+  const centralUrl = isLocalPage() ? '' : Net.centralUrl();
   if (centralUrl) {
     serverInput.placeholder = `automatisch: ${centralUrl}`;
     if (CONFIG.AUTO_JOIN !== false && window.location.protocol !== 'file:') {

@@ -167,7 +167,16 @@ function createGameServer(options = {}) {
   });
 
   // Aktuelle Spielerzahl nach aussen sichtbar machen (Health-Check).
-  healthInfo = () => ({ players: game.players.size, maxPlayers: CONFIG.MAX_PLAYERS });
+  healthInfo = () => ({
+    players: game.players.size,
+    bots: game.botCount,
+    maxPlayers: CONFIG.MAX_PLAYERS,
+  });
+
+  // Bots fuellen das Feld, damit auch allein etwas los ist. Tests und
+  // Werkzeuge rufen createGameServer() ohne Optionen auf und bleiben bot-frei.
+  const botCount = Math.max(0, Math.floor(options.bots || 0));
+  if (botCount > 0) game.startBots(botCount);
 
   const wss = new WebSocketServer({
     server: httpServer,
@@ -425,7 +434,9 @@ function localAddresses() {
 // Direktstart (`node server/index.js`)
 // ---------------------------------------------------------------------------
 if (require.main === module) {
-  const app = createGameServer();
+  // BOTS=0 beim Start deaktiviert die Server-Bots (z. B. fuer Turniere).
+  const bots = process.env.BOTS === undefined ? CONFIG.BOTS : Number(process.env.BOTS) || 0;
+  const app = createGameServer({ bots });
 
   app
     .listen()
@@ -436,6 +447,7 @@ if (require.main === module) {
       console.log('  ╚══════════════════════════════════════════════════════╝');
       console.log('');
       console.log(`  Lokal:      http://localhost:${port}`);
+      console.log(`  Bots:       ${app.game.botCount} (mit BOTS=0 abschaltbar)`);
       const addrs = localAddresses();
       if (addrs.length === 0) {
         console.log('  Netzwerk:   (keine LAN-Adresse gefunden)');

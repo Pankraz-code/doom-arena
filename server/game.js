@@ -16,6 +16,7 @@ const CONFIG = require('../shared/config.js');
 const MAP = require('../shared/map.js');
 const { WEAPONS, CRATE_TYPES, damageAtDistance } = require('../shared/weapons.js');
 const { stepMovement, normalizeAngle } = require('../shared/movement.js');
+const { createBotBrain, updateBot } = require('./bots.js');
 
 const PLAYER_CFG = CONFIG.PLAYER;
 
@@ -66,6 +67,16 @@ class Game {
       type: c.type,
       nextAt: 0,
     }));
+
+    /**
+     * Loot, das getötete Spieler und Bots fallen lassen. Jeder Eintrag ist
+     * {id, x, z, kind, expireAt}; `kind` ist "medkit", "rifle" oder "shotgun".
+     */
+    this.loot = [];
+    this.nextLootId = 1;
+
+    /** Anzahl der aktuell laufenden Bots (nur zur Anzeige/Statistik). */
+    this.botCount = 0;
   }
 
   // ---------------------------------------------------------------- Spieler --
@@ -81,8 +92,12 @@ class Game {
    * Neuen Spieler anlegen und an einen freien Spawnpunkt setzen.
    * @returns {object|null} Spieler oder null, wenn der Server voll ist
    */
-  addPlayer(rawName) {
-    if (this.isFull()) return null;
+  addPlayer(rawName, options = {}) {
+    const isBot = options.isBot === true;
+    // Menschen haben Vorrang: ist der Server voll, weicht ein Bot.
+    if (this.isFull()) {
+      if (isBot || !this.removeBot()) return null;
+    }
 
     const id = this.nextId++;
     const colorIndex = (id - 1) % CONFIG.COLORS.length;
@@ -90,6 +105,8 @@ class Game {
       id,
       name: sanitizeName(rawName),
       color: CONFIG.COLORS[colorIndex],
+      isBot,
+      brain: isBot ? createBotBrain() : null,
 
       // Position & Bewegung
       x: 0,
@@ -131,17 +148,45 @@ class Game {
     player.yaw = this.angleTowardsCenter(spawn);
 
     this.players.set(id, player);
+    if (isBot) this.botCount++;
     this.recordHistory(player);
 
-    this.broadcast({ t: 'join', id: player.id, name: player.name, color: player.color });
+    this.broadcast({ t: 'join', id: player.id, name: player.name, color: player.color, bot: isBot });
     return player;
   }
 
   removePlayer(id) {
     const player = this.players.get(id);
-    if (!player) return;
+    if (!player) return null;
     this.players.delete(id);
-    this.broadcast({ t: 'leave', id, name: player.name });
+    if (player.isBot) this.botCount = Math.max(0, this.botCount - 1);
+    this.broadcast({ t: 'leave', id, name: player.name, bot: player.isBot === true });
+    return player;
+  }
+
+  /**
+   * Bots ins Spiel setzen (beim Serverstart). Sie füllen das Feld auf und
+   * weichen automatisch, sobald echte Spieler den Platz brauchen.
+   */
+  startBots(count) {
+    const names = CONFIG.BOT_NAMES;
+    for (let i = 0; i < count; i++) {
+      if (this.isFull()) break;
+      const name = names[(this.botCount + i) % names.length];
+      this.addPlayer(name, { isBot: true });
+    }
+    return this.botCount;
+  }
+
+  /** Einen Bot entfernen (Platz für einen Menschen schaffen). @returns {boolean} */
+  removeBot() {
+    for (const player of this.players.values()) {
+      if (player.isBot) {
+        this.removePlayer(player.id);
+        return true;
+      }
+    }
+    return false;
   }
 
   /** Spawnpunkt mit maximalem Abstand zu lebenden Gegnern wählen. */
@@ -253,6 +298,9 @@ class Game {
         continue;
       }
 
+      // Bots treffen ihre Entscheidungen selbst – gleiche Physik wie Menschen.
+      if (player.isBot) updateBot(player, this, dt, now);
+
       // Bewegung (identische Funktion wie die Client-Vorhersage)
       stepMovement(player, player.input, dt, this.map, CONFIG);
 
@@ -263,6 +311,7 @@ class Game {
     }
 
     this.updateCrates(now);
+    this.updateLoot(now);
   }
 
   /** Positionsverlauf für die Lag-Kompensation (max. 1,5 s). */
@@ -423,6 +472,8 @@ class Game {
       attacker.kills++;
     }
 
+    this.dropLoot(target);
+
     this.broadcast({
       t: 'kill',
       killerId: attacker ? attacker.id : 0,
@@ -486,6 +537,94 @@ class Game {
     }
   }
 
+  // ------------------------------------------------------------------ Loot ---
+  /**
+   * Loot an einer Position ablegen. Medkits heilen, Munition füllt den Vorrat.
+   * @param {number} x
+   * @param {number} z
+   * @param {'medkit'|'rifle'|'shotgun'} kind
+   */
+  spawnLoot(x, z, kind) {
+    const cfg = CONFIG.LOOT;
+    // Obergrenze: ältestes Stück zuerst aufräumen, damit der Zustand klein bleibt.
+    if (this.loot.length >= cfg.MAX) this.loot.shift();
+    const item = {
+      id: this.nextLootId++,
+      x,
+      z,
+      kind,
+      expireAt: this.clock() + cfg.LIFETIME_MS,
+    };
+    this.loot.push(item);
+    return item;
+  }
+
+  /**
+   * Beim Tod fallen lassen: immer ein Medkit, meistens zusätzlich Munition.
+   * Der Drop liegt dort, wo der Spieler gestorben ist.
+   */
+  dropLoot(victim) {
+    const cfg = CONFIG.LOOT;
+    this.spawnLoot(victim.x, victim.z, 'medkit');
+    if (Math.random() < cfg.AMMO_CHANCE) {
+      const kind = Math.random() < 0.5 ? 'rifle' : 'shotgun';
+      const angle = Math.random() * Math.PI * 2;
+      // leicht versetzt, damit beide Drops sichtbar nebeneinander liegen
+      this.spawnLoot(victim.x + Math.cos(angle) * 0.38, victim.z + Math.sin(angle) * 0.38, kind);
+    }
+  }
+
+  /** Loot aufsammeln und abgelaufene Drops entfernen. */
+  updateLoot(now) {
+    const cfg = CONFIG.LOOT;
+    for (let i = this.loot.length - 1; i >= 0; i--) {
+      const item = this.loot[i];
+      if (now >= item.expireAt) {
+        this.loot.splice(i, 1);
+        continue;
+      }
+
+      for (const player of this.players.values()) {
+        if (!player.alive) continue;
+        if (Math.hypot(player.x - item.x, player.z - item.z) > cfg.PICKUP_RADIUS) continue;
+
+        if (item.kind === 'medkit') {
+          if (player.hp >= PLAYER_CFG.maxHealth) continue; // schon voll geheilt
+          const heal = Math.min(cfg.MEDKIT_HEAL, PLAYER_CFG.maxHealth - player.hp);
+          player.hp += heal;
+          this.send(player.id, {
+            t: 'pickup',
+            kind: 'medkit',
+            amount: Math.round(heal),
+            hp: Math.round(player.hp),
+            loot: item.id,
+            x: item.x,
+            z: item.z,
+          });
+        } else {
+          const info = CRATE_TYPES[item.kind];
+          if (!info) continue;
+          const weapon = this.weapons[info.weapon];
+          if (player.reserves[info.weapon] >= weapon.reserveMax) continue; // Vorrat voll
+          const amount = Math.min(info.amount, weapon.reserveMax - player.reserves[info.weapon]);
+          player.reserves[info.weapon] += amount;
+          this.send(player.id, {
+            t: 'pickup',
+            kind: 'ammo',
+            weapon: info.weapon,
+            amount,
+            loot: item.id,
+            x: item.x,
+            z: item.z,
+          });
+        }
+
+        this.loot.splice(i, 1);
+        break; // ein Drop bedient genau einen Spieler
+      }
+    }
+  }
+
   // ------------------------------------------------------------- Snapshot ---
   /** Vollständiger Weltzustand für einen bestimmten Empfänger. */
   buildSnapshot(recipientId, now = this.clock()) {
@@ -506,6 +645,7 @@ class Game {
         weapon: p.weapon,
         alive: p.alive,
         respawnIn: p.alive ? 0 : Math.max(0, p.respawnAt - now),
+        bot: p.isBot === true,
         protected: now < p.spawnProtectedUntil,
         rtt: Math.round(p.rtt),
       });
@@ -515,6 +655,13 @@ class Game {
       t: 'snap',
       ts: now,
       players,
+      loot: this.loot.map((l) => ({
+        id: l.id,
+        x: Math.round(l.x * 100) / 100,
+        z: Math.round(l.z * 100) / 100,
+        kind: l.kind,
+        ttl: Math.max(0, Math.round(l.expireAt - now)),
+      })),
       crates: this.crates.map((c) => ({
         id: c.id,
         x: c.x,

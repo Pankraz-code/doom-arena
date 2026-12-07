@@ -35,6 +35,12 @@ Kein Build-Schritt, kein Bundler, keine externen Assets: HTML5-Canvas + JavaScri
 - **Karte mit fünf Räumen**, Verbindungsgängen, Säulen als Deckung und Zentralbunker (32 × 32 Zellen)
 - **Drei Waffen** mit eigenem Munitionssystem, Nachladezeiten und HUD-Symbol
 - **Munitionskisten** auf der Karte (Respawn alle 12 Sekunden)
+- **Bots**: Der Server setzt 3 eigene Gegner ins Spiel (KI mit Anvisieren, Ausweichen,
+  Waffenwahl nach Entfernung). Sie weichen automatisch, sobald echte Spieler den Platz brauchen
+- **Loot-Drops**: Jeder Abschuss hinterlässt ein **Medkit** (+40 HP) und meistens Munition –
+  einfach darüberlaufen zum Aufsammeln
+- **Sichtbare Schüsse**: Schüsse anderer Spieler und Bots zeigen Mündungsfeuer und eine
+  Leuchtspur bis zum Einschlag (mit korrekter Wandverdeckung)
 - HUD mit Gesundheit, Munition, aktueller Waffe, Score-Liste, Killfeed, Ping und Respawn-Countdown
 - Gegner als **sichtbare Figuren mit Namensschild und Lebensbalken** über dem Kopf
 - Sounds komplett per **Web Audio API** synthetisiert (Schüsse, Treffer, Nachladen, Pickup, Respawn)
@@ -117,7 +123,8 @@ Wer nicht selbst `npm start` ausführen will, betreibt **einen einzigen öffentl
 und trägt dessen Adresse einmalig in [`shared/config.js`](shared/config.js) ein:
 
 ```js
-DEFAULT_SERVER: 'wss://doom-arena.onrender.com/ws', // leer = gleiche Adresse wie die Seite
+// Aktueller Stand: der öffentliche Server ist bereits eingetragen.
+DEFAULT_SERVER: 'wss://doom-arena.onrender.com/ws', // eingetragen: ein Server für alle
 AUTO_JOIN: true,                                    // beim Laden sofort beitreten
 ```
 
@@ -146,6 +153,11 @@ für Health-Checks und Monitoring.
 ## Steuerung
 
 ### Desktop
+
+Die **Maus ist das primäre Zielgerät**: Klick ins Spielfeld aktiviert das Umsehen (Pointer Lock),
+Maus nach rechts = nach rechts sehen, Maus nach oben = nach oben sehen. Mit den Pfeiltasten lässt
+sich zusätzlich drehen (links/rechts) und blicken (hoch/runter) – hoch und runter geht bis fast
+senkrecht.
 
 | Taste | Funktion |
 | --- | --- |

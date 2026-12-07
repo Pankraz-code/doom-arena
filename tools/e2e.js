@@ -275,8 +275,22 @@ async function join(page, name) {
     results.mutual = {
       desktopSees: await desktop.evaluate(() => window.DOOM_ARENA.game.players.size),
       mobileSees: await mobile.evaluate(() => window.DOOM_ARENA.game.players.size),
+      bots: await desktop.evaluate(
+        () => (window.DOOM_ARENA.game.lastSnapshot?.players || []).filter((p) => p.bot).length
+      ),
       desktopScoreboard: await desktop.evaluate(() => document.querySelectorAll('#scoreList li').length),
     };
+
+    // Werden Schüsse anderer (Bots/Mitspieler) als Leuchtspur sichtbar?
+    try {
+      await desktop.waitForFunction(
+        () => window.DOOM_ARENA.game.tracers && window.DOOM_ARENA.game.tracers.length > 0,
+        { timeout: 15000, polling: 100 }
+      );
+      results.sawRemoteShots = true;
+    } catch {
+      results.sawRemoteShots = false;
+    }
 
     // Bildrate (rAF-Sampling)
     const measureFps = () =>
@@ -335,8 +349,10 @@ async function join(page, name) {
     !(Math.abs(results.swipe?.delta) > 0.3) ||
     results.fireButton?.pressed !== true ||
     !(results.fireButton?.ammoAfter < results.fireButton?.ammoBefore) ||
-    results.mutual?.desktopSees !== 2 ||
-    results.mutual?.mobileSees !== 2 ||
+    results.mutual?.desktopSees < 2 ||
+    results.mutual?.mobileSees < 2 ||
+    !(results.mutual?.bots >= 1) ||
+    results.sawRemoteShots !== true ||
     results.canvasNotEmpty < 100;
 
   console.log(failed ? '\nE2E: FEHLGESCHLAGEN' : '\nE2E: BESTANDEN');

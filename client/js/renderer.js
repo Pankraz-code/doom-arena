@@ -250,6 +250,16 @@
       return this.crateSprites[type] || this.crateSprites.rifle;
     }
 
+    /** Sprite für einen Loot-Drop (zwischengespeichert). */
+    getLootSprite(kind) {
+      if (!this.lootSprites) this.lootSprites = {};
+      const key = kind === 'medkit' ? 'medkit' : kind === 'shotgun' ? 'shotgun' : 'rifle';
+      if (!this.lootSprites[key]) {
+        this.lootSprites[key] = root.Textures.bakeLootSprite(key);
+      }
+      return this.lootSprites[key];
+    }
+
     // --------------------------------------------------------------- Rendern --
 
     /**
@@ -286,13 +296,15 @@
       const planeZ = Math.cos(cam.yaw) * this.planeLen;
 
       // Horizont verschiebt sich mit Blickneigung, Lauf-Wippen und Wackeln.
-      const horizon = rows / 2 - cam.pitch * rows * 0.85 + (cam.bob || 0) * rows + shake.y * rows;
+      // positive Blickneigung = nach oben schauen: der Horizont wandert nach unten.
+      const horizon = rows / 2 + cam.pitch * rows * 0.85 + (cam.bob || 0) * rows + shake.y * rows;
       const maxView = CONFIG.MAX_VIEW_DISTANCE || 26;
 
       this.drawFloorCeiling(buf, cols, rows, camera, dirX, dirZ, planeX, planeZ, horizon);
       this.castWalls(buf, zbuf, cols, rows, camera, dirX, dirZ, planeX, planeZ, horizon, maxView);
       this.drawEntities(buf, zbuf, cols, rows, view, camera, dirX, dirZ, planeX, planeZ, horizon);
       this.drawParticles(buf, zbuf, cols, rows, view, camera, dirX, dirZ, planeX, planeZ, horizon);
+      this.drawTracers(buf, zbuf, cols, rows, view, camera, dirX, dirZ, planeX, planeZ, horizon);
 
       // Puffer hochskaliert auf den Bildschirm (nearest neighbour = Pixel-Look).
       this.offCtx.putImageData(this.image, 0, 0);
@@ -507,6 +519,22 @@
           height: CRATE_HEIGHT,
           lift: 0.02,
           shadow: 0.26,
+        });
+      }
+
+      // Loot-Drops (Medkit/Munition): pulsieren leicht, damit sie auffallen.
+      for (const item of view.loot || []) {
+        if (!item || item.x == null || item.z == null) continue;
+        const kind = item.kind || 'medkit';
+        const pulse = kind === 'medkit' ? 1 + Math.sin(time * 4 + (item.id || 0) * 1.7) * 0.08 : 1;
+        list.push({
+          kind: 'loot',
+          x: item.x,
+          z: item.z,
+          sprite: this.getLootSprite(kind),
+          height: (kind === 'medkit' ? 0.3 : 0.24) * pulse,
+          lift: 0.012,
+          shadow: 0.2,
         });
       }
 
@@ -751,6 +779,85 @@
      * Waffe in der Hand (First-Person-Viewmodel). Wird direkt mit Canvas-2D
      * gezeichnet – mit Verlauf, Griffen und Verschlussbewegung.
      */
+    /**
+     * Leuchtspuren (Tracer) fremder Schüsse: helle Linie von der Waffe des
+     * Schützen bis zum Einschlag, additiv gemischt und mit Z-Buffer-Test,
+     * damit Wände die Spur korrekt verdecken.
+     */
+    drawTracers(buf, zbuf, cols, rows, view, cam, dirX, dirZ, planeX, planeZ, horizon) {
+      const list = view.tracers;
+      if (!list || list.length === 0) return;
+
+      const invDet = 1 / (planeX * dirZ - dirX * planeZ);
+      const lift = 0.42; // Waffenhöhe als Anteil der Raumhöhe
+      const NEAR = 0.22; // nahe Kameralebene (kleiner = näher dran)
+
+      /** Weltpunkt in Kamerakoordinaten (tx = seitlich, depth = nach vorn). */
+      const toCamera = (x, z) => {
+        const relX = x - cam.x;
+        const relZ = z - cam.z;
+        return {
+          tx: invDet * (dirZ * relX - dirX * relZ),
+          depth: invDet * (-planeZ * relX + planeX * relZ),
+        };
+      };
+
+      for (const tr of list) {
+        const life = Math.max(0, Math.min(1, tr.life == null ? 1 : tr.life));
+        if (life <= 0.02) continue;
+
+        let a = toCamera(tr.ax, tr.az);
+        let b = toCamera(tr.bx, tr.bz);
+
+        // Segment an der nahen Ebene abschneiden: Schüsse, die dicht am Spieler
+        // vorbeigehen, sollen trotzdem als Spur zu sehen sein.
+        if (a.depth < NEAR && b.depth < NEAR) continue;
+        if (a.depth < NEAR) {
+          const f = (NEAR - a.depth) / (b.depth - a.depth);
+          a = { tx: a.tx + (b.tx - a.tx) * f, depth: NEAR };
+        } else if (b.depth < NEAR) {
+          const f = (NEAR - b.depth) / (a.depth - b.depth);
+          b = { tx: b.tx + (a.tx - b.tx) * f, depth: NEAR };
+        }
+
+        const ax0 = (cols / 2) * (1 + a.tx / a.depth);
+        const ay0 = horizon + rows / (2 * a.depth) - (rows * lift) / a.depth;
+        const bx0 = (cols / 2) * (1 + b.tx / b.depth);
+        const by0 = horizon + rows / (2 * b.depth) - (rows * lift) / b.depth;
+
+        const span = Math.hypot(bx0 - ax0, by0 - ay0);
+        const steps = Math.max(10, Math.min(180, Math.round(span * 0.8)));
+
+        for (let i = 0; i <= steps; i++) {
+          const t = i / steps;
+          const col = Math.round(ax0 + (bx0 - ax0) * t);
+          const row = Math.round(ay0 + (by0 - ay0) * t);
+          if (col < 0 || col >= cols || row < 0 || row >= rows) continue;
+          const depth = a.depth + (b.depth - a.depth) * t;
+          if (depth >= zbuf[col]) continue; // hinter einer Wand
+
+          // Vorne (nahe der Mündung) hell, zum Einschlag hin ausblendend
+          const strength = life * (0.95 - t * 0.5);
+          for (let d = -1; d <= 1; d++) {
+            const px = col + d;
+            if (px < 0 || px >= cols) continue;
+            if (depth >= zbuf[px]) continue;
+            const w = strength * (d === 0 ? 1 : 0.4);
+            if (w <= 0.02) continue;
+            const idx = row * cols + px;
+            const c = buf[idx];
+            const r0 = c & 255;
+            const g0 = (c >> 8) & 255;
+            const b0 = (c >> 16) & 255;
+            const r = Math.min(255, r0 + (255 - r0) * w);
+            const g = Math.min(255, g0 + (240 - g0) * w);
+            const b = Math.min(255, b0 + (165 - b0) * w);
+            buf[idx] = (255 << 24) | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
+          }
+        }
+      }
+    }
+
     drawWeapon(ctx, view) {
       const w = this.cssWidth;
       const h = this.cssHeight;

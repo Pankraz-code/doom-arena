@@ -33,7 +33,7 @@
      * verbindet sich der Browser beim Start automatisch dorthin - niemand
      * muss dann einen eigenen Server starten.
      */
-    DEFAULT_SERVER: '',
+    DEFAULT_SERVER: 'wss://doom-arena.onrender.com/ws',
 
     /** Beim Laden sofort dem DEFAULT_SERVER beitreten (ohne Klick). */
     AUTO_JOIN: true,
@@ -46,7 +46,7 @@
       acceleration: 26, // Annäherung an Zielgeschwindigkeit
       friction: 14,
       maxHealth: 100,
-      maxPitch: 0.38, // nur Optik, Treffer werden horizontal geprüft
+      maxPitch: 1.15, // volle Blickneigung nach oben/unten (nur Optik; Treffer zählen horizontal)
       maxNameLength: 14,
     },
 
@@ -57,6 +57,21 @@
     FOV_DEG: 78,
     RENDER_COLUMNS: 620, // Raycasting-Auflösung (wird hochskaliert)
     MAX_VIEW_DISTANCE: 26,
+
+    // --- Bots (Server-KI) ---------------------------------------------------
+    BOTS: 3, // Anzahl Bots, die der Server selbst ins Spiel setzt (0 = aus)
+    BOT_NAMES: [
+      'Ravager', 'Nova', 'Bishop', 'Havoc', 'Ripley', 'Vex', 'Slayer', 'Kilo',
+    ],
+
+    // --- Loot (Drops beim Tod) ----------------------------------------------
+    LOOT: {
+      MEDKIT_HEAL: 40, // Heilung durch ein Medkit
+      LIFETIME_MS: 30000, // so lange bleibt ein Drop liegen
+      AMMO_CHANCE: 0.85, // Chance auf zusätzliche Munition im Drop
+      MAX: 24, // Obergrenze gleichzeitig liegender Drops
+      PICKUP_RADIUS: 0.8,
+    },
 
     // --- Munitionskisten ----------------------------------------------------
     CRATE_RESPAWN_MS: 12000,
