@@ -318,6 +318,28 @@ async function join(page, name) {
     await sleep(300);
     await mobile.screenshot({ path: path.join(OUT_DIR, 'screenshot-mobile.png') });
 
+    // Tod: die Kill-Nachricht des Servers muss ins Namen-Menü führen.
+    await desktop.bringToFront();
+    await desktop.evaluate(() => {
+      const g = window.DOOM_ARENA.game;
+      g.onMessage({
+        t: 'kill',
+        killerId: 999,
+        killer: 'Testbot',
+        victimId: g.selfId,
+        victim: g.self ? g.self.name : 'Du',
+        weapon: 0,
+      });
+    });
+    await sleep(600);
+    results.deathMenu = await desktop.evaluate(() => ({
+      menuVisible: !document.getElementById('menu').classList.contains('hidden'),
+      running: window.DOOM_ARENA.game.running,
+      button: document.getElementById('joinBtn').textContent.trim(),
+      status: document.getElementById('menuStatus').textContent.trim(),
+    }));
+    await desktop.screenshot({ path: path.join(OUT_DIR, 'screenshot-death-menu.png') });
+
     await mobile.close();
     await desktop.close();
   } catch (err) {
@@ -353,6 +375,9 @@ async function join(page, name) {
     results.mutual?.mobileSees < 2 ||
     !(results.mutual?.bots >= 1) ||
     results.sawRemoteShots !== true ||
+    results.deathMenu?.menuVisible !== true ||
+    results.deathMenu?.running !== false ||
+    results.deathMenu?.button !== 'WIEDER EINSTEIGEN' ||
     results.canvasNotEmpty < 100;
 
   console.log(failed ? '\nE2E: FEHLGESCHLAGEN' : '\nE2E: BESTANDEN');

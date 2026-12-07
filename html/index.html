@@ -1302,6 +1302,11 @@ kbd {
     },
 
     RESPAWN_DELAY_MS: 3000,
+    // Menschen kommen nach dem Tod über das Menü zurück (Client schickt
+    // "respawn"); Bots respawnen selbst. Wer tot im Menü bleibt, gibt den
+    // Platz nach DEAD_TIMEOUT_MS wieder frei.
+    RESPAWN_AUTO: false,
+    DEAD_TIMEOUT_MS: 180000,
     SPAWN_PROTECTION_MS: 700, // kurze Unverwundbarkeit nach dem Respawn
 
     // --- Rendering ----------------------------------------------------------
@@ -5131,13 +5136,16 @@ kbd {
   const MAX_BUFFER = 24;
 
   class ClientGame {
-    constructor({ canvas, renderer, hud, audio, input, net }) {
+    constructor({ canvas, renderer, hud, audio, input, net, onDeath }) {
       this.canvas = canvas;
       this.renderer = renderer;
       this.hud = hud;
       this.audio = audio;
       this.input = input;
       this.net = net;
+      // Wird beim eigenen Tod gerufen (Hauptmodul zeigt dann das Menü).
+      this.onDeath = onDeath || null;
+      this.deadNotified = false;
 
       this.running = false;
       this.selfId = 0;
@@ -5201,6 +5209,7 @@ kbd {
       this.players.clear();
       this.localWeapon = 0;
       this.correction = { x: 0, z: 0 };
+      this.deadNotified = false;
       this.running = true;
       this.lastFrame = performance.now();
       if (this.particles) this.particles.reset();
@@ -5235,6 +5244,42 @@ kbd {
       this.rafHandle = null;
       this.players.clear();
       this.self = null;
+      this.deadNotified = false;
+    }
+
+    /** Spielansicht anhalten, Zustand behalten (Tod → Menü). */
+    pause() {
+      this.running = false;
+      if (this.rafHandle) cancelAnimationFrame(this.rafHandle);
+      this.rafHandle = null;
+    }
+
+    /** Nach "WIEDER EINSTEIGEN" weiterlaufen (gleicher Spieler, gleiche Punkte). */
+    resume() {
+      if (!this.self) return;
+      this.deadNotified = false;
+      this.running = true;
+      this.lastFrame = performance.now();
+      this.tracers.length = 0;
+      this.shake = { x: 0, z: 0, y: 0 };
+      this.flash = 0;
+      this.recoil = 0;
+      this.slide = 0;
+      if (this.particles) this.particles.reset();
+      if (this.rafHandle) cancelAnimationFrame(this.rafHandle);
+      this.rafHandle = requestAnimationFrame((ts) => this.loop(ts));
+    }
+
+    /**
+     * Eigener Tod: Eingaben stoppen, Ansicht anhalten und dem Hauptmodul
+     * melden, dass jetzt das Namen-Menü dran ist.
+     */
+    handleDeath(killerName) {
+      if (this.deadNotified) return;
+      this.deadNotified = true;
+      this.input.fire = false;
+      this.pause();
+      if (this.onDeath) this.onDeath(killerName || '');
     }
 
     // --------------------------------------------------------------- Netzwerk
@@ -5278,6 +5323,7 @@ kbd {
             this.addShake(0.055, 0.9);
             const killer = this.players.get(msg.killerId);
             this.hud.setRespawnKiller(killer ? killer.name : msg.killer);
+            this.handleDeath(killer ? killer.name : msg.killer);
           }
           break;
         }
@@ -5386,6 +5432,9 @@ kbd {
         self.score = you.score;
         self.kills = you.kills;
         self.deaths = you.deaths;
+
+        // Fallback: Tod verpasst (z. B. Kill-Nachricht verloren).
+        if (!you.alive) this.handleDeath('');
       }
 
       this.lastSnapshot = msg;
@@ -5792,7 +5841,7 @@ kbd {
     onPing: (ms) => hud.setPing(ms),
   });
 
-  const game = new window.ClientGame({ canvas, renderer, hud, audio, input, net });
+  const game = new window.ClientGame({ canvas, renderer, hud, audio, input, net, onDeath: handleDeath });
 
   /**
    * Wird die Seite gerade lokal geöffnet (Entwicklung, LAN-Test)? Dann bleibt
@@ -5804,10 +5853,23 @@ kbd {
 
   /** Startet eine Verbindung mit dem eingegebenen Namen. */
   let pendingName = '';
+  /** true, wenn wir nach einem Tod über "WIEDER EINSTEIGEN" zurückkommen. */
+  let rejoinPending = false;
 
   function connect() {
     const name = (nameInput.value || '').trim().slice(0, CONFIG.PLAYER.maxNameLength);
     pendingName = name || 'Spieler';
+
+    // Nach einem Tod: gleicher Name und Verbindung noch offen → derselbe
+    // Spieler steigt wieder ein, Punkte bleiben erhalten.
+    const sameName = game.self && game.self.name === pendingName;
+    if (rejoinPending && net.connected && sameName) {
+      hud.hideError();
+      hud.setMenuStatus('Steige wieder ein …');
+      joinBtn.disabled = true;
+      net.send({ t: 'respawn' });
+      return;
+    }
 
     // Server wird automatisch bestimmt: ?server=… (Sonderfall) > zentraler
     // Server aus config.js > derselbe Host, von dem die Seite geladen wurde.
@@ -5831,14 +5893,45 @@ kbd {
     }
   }
 
+  /**
+   * Eigener Tod: Spielansicht aus, zurück zur Namenseingabe. Der Server behält
+   * den Spieler samt Punkten, bis wir "respawn" schicken.
+   */
+  function handleDeath(killerName) {
+    rejoinPending = true;
+    hud.showMenu();
+    hud.setMenuStatus(
+      killerName
+        ? `${killerName} hat dich erledigt – Namen wählen und wieder einsteigen`
+        : 'Du bist ausgeschaltet – Namen wählen und wieder einsteigen'
+    );
+    joinBtn.textContent = 'WIEDER EINSTEIGEN';
+    joinBtn.disabled = false;
+  }
+
   /** Nachrichten, die den Verbindungsaufbau betreffen, hier abfangen. */
   function handleServerMessage(msg) {
+    if (msg.t === 'respawned') {
+      rejoinPending = false;
+      joinBtn.disabled = false;
+      joinBtn.textContent = 'SPIELEN';
+      hud.hideError();
+      hud.hideStatus();
+      hud.setMenuStatus('');
+      hud.showGame();
+      game.resume();
+      game.onMessage(msg);
+      return;
+    }
+
     if (msg.t === 'welcome') {
       joinBtn.disabled = false;
       hud.hideError();
       hud.hideStatus();
       hud.setMenuStatus('');
       hud.showGame();
+      joinBtn.textContent = 'SPIELEN';
+      rejoinPending = false;
       game.start(msg.id, msg.name, msg.color);
       hud.setPing(null);
       return;
@@ -5895,7 +5988,10 @@ kbd {
     net.disconnect();
     game.stop();
     hud.showMenu();
+    rejoinPending = false;
+    joinBtn.textContent = 'SPIELEN';
     joinBtn.disabled = false;
+    hud.setMenuStatus('');
   });
 
   function toggleTouchMode() {

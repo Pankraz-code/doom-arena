@@ -24,13 +24,16 @@
   const MAX_BUFFER = 24;
 
   class ClientGame {
-    constructor({ canvas, renderer, hud, audio, input, net }) {
+    constructor({ canvas, renderer, hud, audio, input, net, onDeath }) {
       this.canvas = canvas;
       this.renderer = renderer;
       this.hud = hud;
       this.audio = audio;
       this.input = input;
       this.net = net;
+      // Wird beim eigenen Tod gerufen (Hauptmodul zeigt dann das Menü).
+      this.onDeath = onDeath || null;
+      this.deadNotified = false;
 
       this.running = false;
       this.selfId = 0;
@@ -94,6 +97,7 @@
       this.players.clear();
       this.localWeapon = 0;
       this.correction = { x: 0, z: 0 };
+      this.deadNotified = false;
       this.running = true;
       this.lastFrame = performance.now();
       if (this.particles) this.particles.reset();
@@ -128,6 +132,42 @@
       this.rafHandle = null;
       this.players.clear();
       this.self = null;
+      this.deadNotified = false;
+    }
+
+    /** Spielansicht anhalten, Zustand behalten (Tod → Menü). */
+    pause() {
+      this.running = false;
+      if (this.rafHandle) cancelAnimationFrame(this.rafHandle);
+      this.rafHandle = null;
+    }
+
+    /** Nach "WIEDER EINSTEIGEN" weiterlaufen (gleicher Spieler, gleiche Punkte). */
+    resume() {
+      if (!this.self) return;
+      this.deadNotified = false;
+      this.running = true;
+      this.lastFrame = performance.now();
+      this.tracers.length = 0;
+      this.shake = { x: 0, z: 0, y: 0 };
+      this.flash = 0;
+      this.recoil = 0;
+      this.slide = 0;
+      if (this.particles) this.particles.reset();
+      if (this.rafHandle) cancelAnimationFrame(this.rafHandle);
+      this.rafHandle = requestAnimationFrame((ts) => this.loop(ts));
+    }
+
+    /**
+     * Eigener Tod: Eingaben stoppen, Ansicht anhalten und dem Hauptmodul
+     * melden, dass jetzt das Namen-Menü dran ist.
+     */
+    handleDeath(killerName) {
+      if (this.deadNotified) return;
+      this.deadNotified = true;
+      this.input.fire = false;
+      this.pause();
+      if (this.onDeath) this.onDeath(killerName || '');
     }
 
     // --------------------------------------------------------------- Netzwerk
@@ -171,6 +211,7 @@
             this.addShake(0.055, 0.9);
             const killer = this.players.get(msg.killerId);
             this.hud.setRespawnKiller(killer ? killer.name : msg.killer);
+            this.handleDeath(killer ? killer.name : msg.killer);
           }
           break;
         }
@@ -279,6 +320,9 @@
         self.score = you.score;
         self.kills = you.kills;
         self.deaths = you.deaths;
+
+        // Fallback: Tod verpasst (z. B. Kill-Nachricht verloren).
+        if (!you.alive) this.handleDeath('');
       }
 
       this.lastSnapshot = msg;

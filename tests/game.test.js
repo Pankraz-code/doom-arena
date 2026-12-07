@@ -263,7 +263,7 @@ test('Schrotflinte macht auf kurze Distanz deutlich mehr Schaden als die Pistole
   assert.ok(!victim.alive || dmg <= CONFIG.PLAYER.maxHealth, 'Schaden darf HP-Grenze nicht überschreiten');
 });
 
-test('Tod: Punkt für den Schützen, Respawn nach 3 Sekunden mit voller Ausrüstung', () => {
+test('Tod: Punkt für den Schützen, Wiedereinstieg erst über das Menü', () => {
   const h = createHarness();
   const shooter = h.game.addPlayer('Killer');
   const victim = h.game.addPlayer('Opfer');
@@ -280,20 +280,46 @@ test('Tod: Punkt für den Schützen, Respawn nach 3 Sekunden mit voller Ausrüst
   assert.strictEqual(shooter.score, 1);
   assert.strictEqual(shooter.kills, 1);
   assert.ok(h.broadcasted.some((m) => m.t === 'kill' && m.victimId === victim.id));
+  assert.strictEqual(h.game.loot.some((l) => l.kind === 'medkit'), true, 'Loot fällt beim Tod');
 
-  // Während der Wartezeit kein Respawn.
-  h.advance(CONFIG.RESPAWN_DELAY_MS - 200);
+  // Menschen respawnen nicht mehr automatisch – sie sind im Namen-Menü.
+  h.advance(CONFIG.RESPAWN_DELAY_MS + 500);
   h.game.tick(1 / 60);
-  assert.strictEqual(victim.alive, false);
+  assert.strictEqual(victim.alive, false, 'ohne Menü-Klick bleibt der Spieler tot');
 
-  // Kurz danach schon.
-  h.advance(300);
-  h.game.tick(1 / 60);
+  // "WIEDER EINSTEIGEN" schickt "respawn" → gleicher Spieler, gleiche Punkte.
+  victim.score = 7;
+  assert.strictEqual(h.game.handleRespawn(victim), true);
   assert.strictEqual(victim.alive, true);
   assert.strictEqual(victim.hp, CONFIG.PLAYER.maxHealth);
-  assert.strictEqual(victim.weapon, 0, 'Respawn startet mit der Pistole');
+  assert.strictEqual(victim.weapon, 0, 'Wiedereinstieg startet mit der Pistole');
+  assert.strictEqual(victim.score, 7, 'Punkte bleiben erhalten');
+  assert.strictEqual(victim.lastSeq, 0, 'Eingaben werden wieder ab Sequenz 1 angenommen');
   assert.strictEqual(h.game.map.circleBlocked(victim.x, victim.z, CONFIG.PLAYER.radius), false);
   assert.ok(h.messagesOf('respawned', victim.id).length >= 1);
+});
+
+test('Bots respawnen weiterhin von selbst', () => {
+  const h = createHarness();
+  h.game.startBots(1);
+  const bot = [...h.game.players.values()][0];
+  h.game.killPlayer(bot, null, 0, h.clock.now);
+  assert.strictEqual(bot.alive, false);
+
+  h.advance(CONFIG.RESPAWN_DELAY_MS + 100);
+  h.ticks(1);
+  assert.strictEqual(bot.alive, true, 'Bots brauchen kein Menü');
+});
+
+test('Tot im Menü: der Platz wird nach der Wartezeit frei', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Weggeher');
+  h.game.killPlayer(p, null, 0, h.clock.now);
+  assert.strictEqual(h.game.playerCount, 1);
+
+  h.advance(CONFIG.DEAD_TIMEOUT_MS + 1000);
+  h.ticks(1);
+  assert.strictEqual(h.game.playerCount, 0, 'toter Spieler gibt den Platz frei');
 });
 
 test('Spawn-Schutz verhindert Schaden direkt nach dem Respawn', () => {

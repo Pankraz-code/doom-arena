@@ -244,6 +244,17 @@ class Game {
     }
   }
 
+  /**
+   * Wunsch des Clients, nach dem Tod wieder einzusteigen. Der Spieler behält
+   * Name, Punkte und Statistik – nur Leben, Waffe und Munition werden neu
+   * gesetzt. @returns {boolean} true, wenn der Spieler wieder im Spiel ist
+   */
+  handleRespawn(player) {
+    if (!player || player.isBot || player.alive) return false;
+    this.respawn(player, this.clock());
+    return true;
+  }
+
   /** Nachladen starten (Wunsch des Clients, geprüft und getimt vom Server). */
   handleReload(player) {
     this.startReload(player, this.clock());
@@ -294,7 +305,15 @@ class Game {
       }
 
       if (!player.alive) {
-        if (now >= player.respawnAt) this.respawn(player, now);
+        // Bots finden von selbst zurück ins Spiel. Menschen kommen über das
+        // Menü (Nachricht "respawn") – wer das nicht tut, gibt den Platz frei.
+        if (player.isBot) {
+          if (now >= player.respawnAt) this.respawn(player, now);
+        } else if (CONFIG.RESPAWN_AUTO && now >= player.respawnAt) {
+          this.respawn(player, now);
+        } else if (player.diedAt && now - player.diedAt > CONFIG.DEAD_TIMEOUT_MS) {
+          this.removePlayer(player.id);
+        }
         continue;
       }
 
@@ -461,6 +480,7 @@ class Game {
 
   killPlayer(target, attacker, weaponIndex, now) {
     target.alive = false;
+    target.diedAt = now;
     target.respawnAt = now + CONFIG.RESPAWN_DELAY_MS;
     target.deaths++;
     target.vx = 0;
@@ -503,9 +523,12 @@ class Game {
     player.mags = this.weapons.map((w) => w.magSize);
     player.reserves = this.weapons.map((w) => w.reserveStart);
     player.history.length = 0;
+    player.diedAt = 0;
+    // Neue Client-Sitzung nach dem Menü: Eingaben wieder ab Sequenz 1 annehmen.
+    player.lastSeq = 0;
     this.recordHistory(player);
 
-    this.send(player.id, { t: 'respawned' });
+    this.send(player.id, { t: 'respawned', score: player.score, kills: player.kills, deaths: player.deaths });
   }
 
   // ------------------------------------------------------------- Munition ---

@@ -231,9 +231,15 @@ test('WebSocket: Schuss, Treffer, Kill und Respawn laufen über die Leitung', as
   const shooterState = snap.players.find((p) => p.id === welcomeA.id);
   assert.strictEqual(shooterState.score, 1);
 
-  // Nach 3 Sekunden wieder da
+  // Menschen bleiben tot, bis der Client "respawn" schickt (Menü-Klick).
+  await new Promise((r) => setTimeout(r, CONFIG.RESPAWN_DELAY_MS + 300));
+  const stillDead = await b.waitFor((m) => m.t === 'snap' && m.you && m.you.alive === false, 4000);
+  assert.strictEqual(stillDead.you.alive, false, 'ohne Menü-Klick kein automatischer Respawn');
+
+  b.send({ t: 'respawn' });
   const respawned = await b.waitFor((m) => m.t === 'respawned', 6000);
   assert.strictEqual(respawned.t, 'respawned');
+  assert.strictEqual(respawned.score, 0, 'Punkte werden mitgeschickt');
 
   // Client darf danach nicht mehr feuern (Feuerrate/Schuss wird neu bewertet)
   a.send({ t: 'input', seq: 2, forward: 0, strafe: 0, yaw: Math.PI / 2, fire: false });

@@ -51,7 +51,7 @@
     onPing: (ms) => hud.setPing(ms),
   });
 
-  const game = new window.ClientGame({ canvas, renderer, hud, audio, input, net });
+  const game = new window.ClientGame({ canvas, renderer, hud, audio, input, net, onDeath: handleDeath });
 
   /**
    * Wird die Seite gerade lokal geöffnet (Entwicklung, LAN-Test)? Dann bleibt
@@ -63,10 +63,23 @@
 
   /** Startet eine Verbindung mit dem eingegebenen Namen. */
   let pendingName = '';
+  /** true, wenn wir nach einem Tod über "WIEDER EINSTEIGEN" zurückkommen. */
+  let rejoinPending = false;
 
   function connect() {
     const name = (nameInput.value || '').trim().slice(0, CONFIG.PLAYER.maxNameLength);
     pendingName = name || 'Spieler';
+
+    // Nach einem Tod: gleicher Name und Verbindung noch offen → derselbe
+    // Spieler steigt wieder ein, Punkte bleiben erhalten.
+    const sameName = game.self && game.self.name === pendingName;
+    if (rejoinPending && net.connected && sameName) {
+      hud.hideError();
+      hud.setMenuStatus('Steige wieder ein …');
+      joinBtn.disabled = true;
+      net.send({ t: 'respawn' });
+      return;
+    }
 
     // Server wird automatisch bestimmt: ?server=… (Sonderfall) > zentraler
     // Server aus config.js > derselbe Host, von dem die Seite geladen wurde.
@@ -90,14 +103,45 @@
     }
   }
 
+  /**
+   * Eigener Tod: Spielansicht aus, zurück zur Namenseingabe. Der Server behält
+   * den Spieler samt Punkten, bis wir "respawn" schicken.
+   */
+  function handleDeath(killerName) {
+    rejoinPending = true;
+    hud.showMenu();
+    hud.setMenuStatus(
+      killerName
+        ? `${killerName} hat dich erledigt – Namen wählen und wieder einsteigen`
+        : 'Du bist ausgeschaltet – Namen wählen und wieder einsteigen'
+    );
+    joinBtn.textContent = 'WIEDER EINSTEIGEN';
+    joinBtn.disabled = false;
+  }
+
   /** Nachrichten, die den Verbindungsaufbau betreffen, hier abfangen. */
   function handleServerMessage(msg) {
+    if (msg.t === 'respawned') {
+      rejoinPending = false;
+      joinBtn.disabled = false;
+      joinBtn.textContent = 'SPIELEN';
+      hud.hideError();
+      hud.hideStatus();
+      hud.setMenuStatus('');
+      hud.showGame();
+      game.resume();
+      game.onMessage(msg);
+      return;
+    }
+
     if (msg.t === 'welcome') {
       joinBtn.disabled = false;
       hud.hideError();
       hud.hideStatus();
       hud.setMenuStatus('');
       hud.showGame();
+      joinBtn.textContent = 'SPIELEN';
+      rejoinPending = false;
       game.start(msg.id, msg.name, msg.color);
       hud.setPing(null);
       return;
@@ -154,7 +198,10 @@
     net.disconnect();
     game.stop();
     hud.showMenu();
+    rejoinPending = false;
+    joinBtn.textContent = 'SPIELEN';
     joinBtn.disabled = false;
+    hud.setMenuStatus('');
   });
 
   function toggleTouchMode() {

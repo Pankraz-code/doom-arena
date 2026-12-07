@@ -31,7 +31,8 @@ Kein Build-Schritt, kein Bundler, keine externen Assets: HTML5-Canvas + JavaScri
 **Spiel**
 
 - Deathmatch, jeder gegen jeden, bis zu **12 Spieler**, Punkte für Abschüsse
-- **Respawn nach 3 Sekunden** an einem Spawnpunkt mit maximalem Abstand zu Gegnern
+- **Tod → Namen-Menü**: Wer erledigt wird, landet sofort wieder in der Namensauswahl und steigt mit
+  **WIEDER EINSTEIGEN** am weitesten entfernten Spawnpunkt wieder ein – Punkte und Statistik bleiben
 - **Karte mit fünf Räumen**, Verbindungsgängen, Säulen als Deckung und Zentralbunker (32 × 32 Zellen)
 - **Drei Waffen** mit eigenem Munitionssystem, Nachladezeiten und HUD-Symbol
 - **Munitionskisten** auf der Karte (Respawn alle 12 Sekunden)
@@ -219,8 +220,11 @@ Jeder Spieler besitzt alle drei Waffen gleichzeitig.
 ## Gameplay & Karte
 
 - **Modus:** Deathmatch, keine Teams, keine Zeitbegrenzung. Ein Abschuss = 1 Punkt.
-- **Tod:** Nach 0 HP ist der Spieler 3 Sekunden ausgeschaltet, sieht einen Countdown und die Anzeige,
-  wer ihn erledigt hat. Danach Respawn mit voller Gesundheit, Pistole und voller Munition.
+- **Tod:** Bei 0 HP endet die Runde sofort und die Seite springt zurück ins Namen-Menü; dort steht,
+  wer einen erledigt hat. **WIEDER EINSTEIGEN** (gleicher Name) holt denselben Spieler samt Punkten
+  zurück: volle Gesundheit, Pistole, volle Munition, Spawnpunkt mit maximalem Abstand zu Gegnern.
+  Anderer Name = neuer Spieler. Bots respawnen weiterhin von selbst; wer tot im Menü bleibt, gibt
+  den Platz nach 3 Minuten frei.
 - **Spawn-Schutz:** 0,7 Sekunden Unverwundbarkeit nach dem Respawn.
 - **Karte:** 32 × 32 Zellen, vier Eckräume (Ziegel, Metall, Tech, Hof), Zentralbunker mit vier Türen,
   durchgehende Gänge, Säulen und Ecken als Deckung. Wandtypen: Stein, Metall, Tech, Ziegel.

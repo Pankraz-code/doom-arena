@@ -51,6 +51,11 @@
     },
 
     RESPAWN_DELAY_MS: 3000,
+    // Menschen kommen nach dem Tod über das Menü zurück (Client schickt
+    // "respawn"); Bots respawnen selbst. Wer tot im Menü bleibt, gibt den
+    // Platz nach DEAD_TIMEOUT_MS wieder frei.
+    RESPAWN_AUTO: false,
+    DEAD_TIMEOUT_MS: 180000,
     SPAWN_PROTECTION_MS: 700, // kurze Unverwundbarkeit nach dem Respawn
 
     // --- Rendering ----------------------------------------------------------

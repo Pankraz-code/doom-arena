@@ -345,6 +345,10 @@ function createGameServer(options = {}) {
       case 'reload':
         game.handleReload(player);
         break;
+      case 'respawn':
+        // Nach dem Tod aus dem Menü zurück ins Spiel (gleicher Spieler).
+        game.handleRespawn(player);
+        break;
       case 'rtt':
         // Vom Client gemessene Laufzeit – Basis für die Lag-Kompensation.
         player.rtt = Math.max(0, Math.min(400, Number(msg.rtt) || 0));
