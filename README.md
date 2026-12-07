@@ -40,6 +40,19 @@ Kein Build-Schritt, kein Bundler, keine externen Assets: HTML5-Canvas + JavaScri
 - Sounds komplett per **Web Audio API** synthetisiert (Schüsse, Treffer, Nachladen, Pickup, Respawn)
 - Mündungsfeuer, Rückstoß, Treffer-Marker, Bildschirm-Rot bei Schaden
 
+**Grafik**
+
+- **Prozedurale Texturen** (keine Bilddateien): Stein, Metall, Tech-Wände mit leuchtenden
+  Cyan-Streifen, Ziegel – dazu eigene Boden- und Deckentexturen mit Fugen und Paneelen
+- **Licht:** RGB-Lichtkarte pro Karte-Zelle – warme Deckenlampen, farbiges Emissionslicht der
+  Tech-Wände, Kanten-AO an Wandecken, Distanznebel
+- **Texturierter Boden und Decke** per Floor-/Ceiling-Casting (perspektivisch korrekt)
+- **Partikelsystem**: Funken und Rauch an Einschlägen, Blut bei Treffern, Mündungsfeuer, Pickup-Blitze
+- **Waffen-Viewmodels** mit Händen, Rückstoß, Schlitten-/Pump-Animation und sternförmigem Mündungsfeuer
+- **Bildschirmeffekte**: Vignette, feine Scanlines, Wackeln bei Schüssen und Treffern
+- Figuren mit Lauf-Animation, Bodenschatten und sauber gesetzten Namensschildern
+- Automatische Qualitätsanpassung: wird das Gerät zu langsam, sinkt die Strahlenauflösung
+
 **Technik**
 
 - **Serverautoritativ**: Der Server besitzt Position, Treffer, Munition und Punkte. Clients senden nur Eingaben.
@@ -94,6 +107,39 @@ HOST=0.0.0.0 npm start       # alle Netzwerkschnittstellen (Standard)
 **Im Internet spielen:** Server starten und den Port (Standard 3000) im Router weiterleiten bzw. den
 Server hinter einen Reverse-Proxy mit WebSocket-Unterstützung stellen. Für HTTPS-Seiten muss der
 Client automatisch `wss://` verwenden – das erkennt er an der Seiten-URL.
+
+---
+
+## Ein Server für alle (ohne eigenes Setup)
+
+Standardmäßig verbindet sich der Client mit **dem Host, von dem die Seite geladen wurde**.
+Wer nicht selbst `npm start` ausführen will, betreibt **einen einzigen öffentlichen Server**
+und trägt dessen Adresse einmalig in [`shared/config.js`](shared/config.js) ein:
+
+```js
+DEFAULT_SERVER: 'wss://doom-arena.onrender.com/ws', // leer = gleiche Adresse wie die Seite
+AUTO_JOIN: true,                                    // beim Laden sofort beitreten
+```
+
+Danach gilt für alle Besucher der Website: Seite öffnen → Name eintragen → spielen.
+Niemand muss einen Server starten; das Feld „Server-Adresse" ist nur noch für Sonderfälle da.
+
+**Server in 3 Minuten deployen (Render.com, kostenlos):**
+
+1. [render.com](https://render.com) öffnen und mit GitHub anmelden
+2. **New +** → **Blueprint** → dieses Repository auswählen → **Apply**
+   (die Datei [`render.yaml`](render.yaml) enthält Build-, Start- und Health-Check-Befehl)
+3. Nach dem Deploy die Adresse kopieren, z. B. `https://doom-arena.onrender.com`
+4. Diese Adresse als `DEFAULT_SERVER` in `shared/config.js` eintragen – als `wss://…/ws` –
+   committen und pushen. Fertig: alle landen automatisch auf demselben Server.
+
+Der kostenlose Plan schläft nach rund 15 Minuten ohne Spieler ein; der erste Aufruf danach
+dauert ~30 Sekunden. Der Client versucht es in dieser Zeit automatisch erneut (Reconnect mit
+Backoff) und zeigt dabei einen Hinweis an. `GET /health` liefert `{ ok, players, uptimeSec }`
+für Health-Checks und Monitoring.
+
+> Ohne `DEFAULT_SERVER` bleibt alles beim alten Verhalten: Der Server liefert Client und
+> WebSocket aus, Mitspieler öffnen einfach die Netzwerk-Adresse des Server-Rechners.
 
 ---
 

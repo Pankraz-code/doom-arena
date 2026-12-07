@@ -46,8 +46,17 @@
       // Effekt-Zustände
       this.flash = 0;
       this.recoil = 0;
+      this.slide = 0;
       this.walkPhase = 0;
       this.lastLocalShot = 0;
+      this.time = 0;
+      // Bildschirmwackeln: x/z in Welteinheiten, y in Bildzeilen
+      this.shake = { x: 0, z: 0, y: 0 };
+      // Partikel (Einschläge, Blut, Rauch, Mündungsfeuer)
+      this.particles = ARENA.Particles ? new ARENA.Particles() : null;
+      // Bildrate für die automatische Qualitätsanpassung
+      this.frameSamples = [];
+      this.qualityTimer = 0;
       this.correction = { x: 0, z: 0 };
       this.lastSnapshotAt = 0;
       this.lastSnapshot = null;
@@ -84,6 +93,9 @@
       this.correction = { x: 0, z: 0 };
       this.running = true;
       this.lastFrame = performance.now();
+      if (this.particles) this.particles.reset();
+      this.shake = { x: 0, z: 0, y: 0 };
+      this.frameSamples.length = 0;
 
       const spawn = MAP.SPAWN_POINTS[0];
       this.self = {
@@ -126,27 +138,47 @@
         case 'shot':
           this.onRemoteShot(msg);
           break;
-        case 'hit':
+        case 'hit': {
           this.hud.flashHit(msg.killed);
           if (msg.killed) this.audio.kill();
           else this.audio.hit();
+          // Blutwolke am getroffenen Gegner
+          const hit = this.players.get(msg.target);
+          if (hit && this.particles) {
+            const pos = this.samplePlayer(hit, performance.now() - CONFIG.INTERPOLATION_DELAY_MS) || hit.buffer[hit.buffer.length - 1];
+            if (pos) {
+              this.particles.spawnBlood(pos.x, pos.z, 0.55, msg.killed ? 2.2 : 1);
+            }
+          }
           break;
+        }
         case 'damaged':
           this.hud.flashDamage();
           this.audio.hurt();
           break;
-        case 'kill':
+        case 'kill': {
           this.hud.addKill(msg, this.selfId, this.players);
+          const victimEntry = this.players.get(msg.victimId);
+          if (victimEntry && this.particles) {
+            const vpos = victimEntry.buffer[victimEntry.buffer.length - 1];
+            if (vpos) this.particles.spawnBlood(vpos.x, vpos.z, 0.6, 3);
+          }
           if (msg.victimId === this.selfId) {
             this.audio.death();
+            this.addShake(0.055, 0.9);
             const killer = this.players.get(msg.killerId);
             this.hud.setRespawnKiller(killer ? killer.name : msg.killer);
           }
           break;
+        }
         case 'pickup': {
           const weapon = WEAPONS[msg.weapon];
           this.hud.addToast(`+${msg.amount} ${weapon ? weapon.name : 'Munition'}`);
           this.audio.pickup();
+          const crate = this.crates.find((c) => c.id === msg.crate);
+          if (crate && this.particles) {
+            this.particles.spawnPickup(crate.x, crate.z, 0.22, msg.weapon === 2 ? [255, 140, 110] : [255, 230, 150]);
+          }
           break;
         }
         case 'respawned':
@@ -239,7 +271,7 @@
       this.hud.update(msg, this.selfId, this.localWeapon);
     }
 
-    /** Schuss eines Mitspielers: hörbar machen (Distanz + Richtung). */
+    /** Schuss eines Mitspielers: hörbar und sichtbar machen. */
     onRemoteShot(msg) {
       if (msg.id === this.selfId || !this.self) return;
       const dx = msg.x - this.self.x;
@@ -250,6 +282,43 @@
       const angleTo = Math.atan2(dz, dx) - this.self.yaw;
       const pan = Math.max(-1, Math.min(1, Math.sin(angleTo) * 0.9));
       this.audio.distantShot(msg.weapon | 0, distance, pan);
+
+      if (this.particles) {
+        // Mündungsfeuer an der Figur (etwas vor der Körpermitte)
+        const fwd = 0.35;
+        this.particles.spawnMuzzle(
+          msg.x + Math.cos(msg.yaw) * fwd,
+          msg.z + Math.sin(msg.yaw) * fwd,
+          0.52
+        );
+        this.spawnShotEffects({ x: msg.x + Math.cos(msg.yaw) * fwd, z: msg.z + Math.sin(msg.yaw) * fwd, yaw: msg.yaw }, WEAPONS[msg.weapon | 0], true);
+      }
+    }
+
+    /**
+     * Einschlagspartikel dort erzeugen, wo der Strahl eine Wand trifft.
+     * @param {{x:number,z:number,yaw:number}} origin
+     * @param {object} weapon Waffendaten (für die Reichweite)
+     * @param {boolean} quiet true = kein zusätzlicher Sound
+     */
+    spawnShotEffects(origin, weapon, quiet = false) {
+      if (!this.particles || !weapon) return;
+      const dx = Math.cos(origin.yaw);
+      const dz = Math.sin(origin.yaw);
+      const hit = MAP.castRay(origin.x, origin.z, dx, dz, weapon.range);
+      if (!hit.hit) return;
+      // Trefferpunkt leicht vor der Wand, Normale grob entgegen der Schussrichtung
+      const hx = origin.x + dx * (hit.dist - 0.02);
+      const hz = origin.z + dz * (hit.dist - 0.02);
+      this.particles.spawnImpact(hx, hz, 0.5, -dx, -dz);
+    }
+
+    /** Bildschirmwackeln (additiv, wird im Loop abgebaut). */
+    addShake(amount, vertical) {
+      const jitter = () => (Math.random() - 0.5) * 2;
+      this.shake.x += amount * jitter() * 0.35;
+      this.shake.z += amount * jitter() * 0.35;
+      this.shake.y += vertical * (0.4 + Math.random() * 0.6) * 0.02;
     }
 
     // -------------------------------------------------------------- Spielschleife
@@ -264,13 +333,40 @@
       if (!Number.isFinite(dt) || dt <= 0) return;
       dt = Math.min(0.05, dt); // nach Tab-Wechsel keine Riesensprünge
 
+      this.time += dt;
       this.input.update(dt);
       if (this.self) {
         this.updatePrediction(dt);
         this.updateEffects(dt, now);
       }
+      if (this.particles) this.particles.update(dt);
+
+      // Wackeln und Verschlussbewegung abbauen
+      const decay = Math.min(1, dt * 9);
+      this.shake.x -= this.shake.x * decay;
+      this.shake.z -= this.shake.z * decay;
+      this.shake.y -= this.shake.y * decay;
+      this.slide = Math.max(0, this.slide - dt * 9);
+
       this.sendInputIfDue(dt);
       this.render(dt, now);
+      this.trackFrameRate(dt, now);
+    }
+
+    /**
+     * Misst die Bildzeit und passt (mit Hysterese) die Renderauflösung an,
+     * damit schwächere Geräte flüssig bleiben.
+     */
+    trackFrameRate(dt, now) {
+      this.frameSamples.push(dt * 1000);
+      if (this.frameSamples.length > 90) this.frameSamples.shift();
+      this.qualityTimer += dt;
+      if (this.qualityTimer < 2 || this.frameSamples.length < 30) return;
+      this.qualityTimer = 0;
+
+      const sorted = [...this.frameSamples].sort((a, b) => a - b);
+      const median = sorted[Math.floor(sorted.length / 2)];
+      this.renderer.autoAdjustQuality(median);
     }
 
     /** Eigene Bewegung vorhersagen und Serverkorrektur einarbeiten. */
@@ -336,8 +432,11 @@
           if (mag > 0) {
             this.lastLocalShot = now;
             this.flash = 1;
+            this.slide = 1;
             this.recoil = weapon.id === 2 ? 22 : weapon.id === 1 ? 8 : 12;
             this.audio.shot(weapon.id, 1);
+            this.addShake(weapon.id === 2 ? 0.028 : weapon.id === 1 ? 0.009 : 0.014, 0.16);
+            this.spawnShotEffects(self, weapon);
           } else {
             this.lastLocalShot = now + 200; // Abzug "klickt" nur
             this.audio.empty();
@@ -381,12 +480,19 @@
         const sample = this.samplePlayer(entry, renderTime);
         if (!sample) continue;
         if (!entry.alive) continue;
+        // Bewegung erkennt man an der Änderung zwischen zwei Samples
+        const last = entry.buffer[entry.buffer.length - 1];
+        const prev = entry.buffer[entry.buffer.length - 2];
+        const moving = last && prev ? Math.hypot(last.x - prev.x, last.z - prev.z) > 0.02 : false;
+
         visiblePlayers.push({
           id: entry.id,
           name: entry.name,
           color: entry.color,
           hp: entry.hp,
           alive: entry.alive,
+          weapon: entry.weapon | 0,
+          moving,
           x: sample.x,
           z: sample.z,
           yaw: sample.yaw,
@@ -415,7 +521,11 @@
         weapon: this.localWeapon,
         flash: this.flash,
         recoil: this.recoil,
+        slide: this.slide,
         walkPhase: this.walkPhase,
+        time: this.time,
+        shake: this.shake,
+        particles: this.particles ? this.particles.items : null,
         selfId: this.selfId,
         touchMode: this.input.touchMode,
       });

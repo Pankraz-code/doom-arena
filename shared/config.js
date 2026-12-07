@@ -24,6 +24,20 @@
     MAX_MESSAGE_BYTES: 4096, // Schutz gegen übergroße Client-Nachrichten
     MAX_INPUT_RATE: 120, // Nachrichten/Sekunde pro Client, sonst Kick
 
+    /**
+     * Adresse des EINEN oeffentlichen Servers, in den alle joinen.
+     * Beispiel: 'wss://doom-arena.onrender.com/ws'
+     *
+     * Leer ('') bedeutet: derselbe Host, von dem die Seite geladen wurde
+     * (also der Server, der client/ ausliefert). Ist ein Wert gesetzt,
+     * verbindet sich der Browser beim Start automatisch dorthin - niemand
+     * muss dann einen eigenen Server starten.
+     */
+    DEFAULT_SERVER: '',
+
+    /** Beim Laden sofort dem DEFAULT_SERVER beitreten (ohne Klick). */
+    AUTO_JOIN: true,
+
     // --- Spieler-Physik (Einheiten = 1 Map-Zelle) ---------------------------
     PLAYER: {
       radius: 0.33,
@@ -41,7 +55,7 @@
 
     // --- Rendering ----------------------------------------------------------
     FOV_DEG: 78,
-    RENDER_COLUMNS: 480, // Raycasting-Auflösung (wird hochskaliert)
+    RENDER_COLUMNS: 620, // Raycasting-Auflösung (wird hochskaliert)
     MAX_VIEW_DISTANCE: 26,
 
     // --- Munitionskisten ----------------------------------------------------

@@ -28,6 +28,11 @@ const SHARED_DIR = path.join(ROOT_DIR, 'shared');
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 
+// Fuer den Health-Check (/health) von Hosting-Anbietern wie Render.
+// Wird in createGameServer() mit den echten Werten gefuellt.
+const STARTED_AT = Date.now();
+let healthInfo = () => ({ players: 0, maxPlayers: CONFIG.MAX_PLAYERS });
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -70,6 +75,28 @@ function handleStatic(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Methode nicht erlaubt');
+    return;
+  }
+
+  // Health-Check: antwortet immer sofort, auch wenn gerade niemand spielt.
+  if ((req.url || '').split('?')[0] === '/health') {
+    res.writeHead(200, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Access-Control-Allow-Origin': '*',
+    });
+    res.end(
+      JSON.stringify(
+        Object.assign(
+          {
+            ok: true,
+            version: CONFIG.PROTOCOL_VERSION,
+            uptimeSec: Math.round((Date.now() - STARTED_AT) / 1000),
+          },
+          healthInfo()
+        )
+      )
+    );
     return;
   }
 
@@ -138,6 +165,9 @@ function createGameServer(options = {}) {
       }
     },
   });
+
+  // Aktuelle Spielerzahl nach aussen sichtbar machen (Health-Check).
+  healthInfo = () => ({ players: game.players.size, maxPlayers: CONFIG.MAX_PLAYERS });
 
   const wss = new WebSocketServer({
     server: httpServer,

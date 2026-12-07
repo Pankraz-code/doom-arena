@@ -1,0 +1,29 @@
+# Render-Blueprint: ein Klick erzeugt den EINEN öffentlichen Spielserver.
+#
+# Vorgehen (einmalig, ~2 Minuten):
+#   1. https://render.com -> mit GitHub anmelden
+#   2. "New +" -> "Blueprint" -> dieses Repository wählen -> "Apply"
+#   3. Nach dem Deploy die Adresse notieren, z. B.
+#      https://doom-arena.onrender.com
+#   4. Diese Adresse als DEFAULT_SERVER in shared/config.js eintragen
+#      (wss://doom-arena.onrender.com/ws) und pushen. Danach verbinden sich
+#      alle Besucher der Website automatisch mit diesem Server.
+#
+# Der kostenlose Plan schläft nach ~15 Minuten ohne Spieler ein; der erste
+# Aufruf danach braucht ~30 Sekunden. Der Client versucht es währenddessen
+# automatisch erneut.
+services:
+  - type: web
+    name: doom-arena
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: NODE_ENV
+        value: production

@@ -1,20 +1,23 @@
 /**
  * client/js/renderer.js
  * -----------------------------------------------------------------------------
- * Raycasting-Renderer (Wolfenstein/Doom-Technik) auf einem Canvas 2D:
+ * Raycasting-Renderer (Wolfenstein/Doom-Technik) auf einem Canvas 2D, mit
+ * mehreren Beleuchtungs- und Effektebenen:
  *
- *  1. Die Welt wird in eine kleine Pixelpuffer-Auflösung gerendert
- *     (z. B. 480x270). Das ist auf Smartphones schnell genug.
- *  2. Pro Bildschirmspalte wird ein Strahl durch das Zellenraster geschickt
- *     (MAP.castRay), die Wand texturiert und der Abstand in einem Z-Buffer
- *     gespeichert.
- *  3. Gegner und Munitionskisten werden als Billboards gezeichnet und pro
- *     Spalte gegen den Z-Buffer geprüft (Verdeckung durch Wände).
- *  4. Der Puffer wird hochskaliert auf den Bildschirm gezeichnet (Retro-Look),
- *     danach kommen Waffe, Mündungsfeuer und Fadenkreuz in voller Auflösung.
+ *  1. **Lichtkarte**: Beim Start wird pro Kartenzelle eine RGB-Beleuchtung
+ *     vorberechnet (Grundlicht, cyanfarbene Tech-Wände, warme Raumlampen).
+ *     Wände, Boden, Decke und Figuren werden damit beleuchtet – dadurch wirken
+ *     Räume unterschiedlich hell statt gleichmäßig grau.
+ *  2. **Boden & Decke** werden texturiert ("floor casting"): pro Bildzeile ist
+ *     der Abstand konstant, die Weltkoordinaten laufen mit – ein Texturzugriff
+ *     pro Pixel.
+ *  3. **Wände**: ein Raycast pro Bildschirmspalte (MAP.castRay), Texturprobe,
+ *     Kantenabdunklung (AO) und Distanznebel.
+ *  4. **Figuren, Kisten, Partikel** als Billboards, pro Spalte gegen den
+ *     Z-Buffer geprüft (Verdeckung durch Wände).
+ *  5. **Overlays** in voller Auflösung: Namensschilder, Waffe, Mündungsfeuer.
  *
- * Der Renderer kennt kein Netzwerk und keinen Spielzustand – er bekommt pro
- * Frame ein "view"-Objekt und zeichnet es.
+ * Der Renderer kennt kein Netzwerk – er bekommt pro Frame ein `view`-Objekt.
  */
 (function (root) {
   'use strict';
@@ -23,20 +26,22 @@
   const MAP = ARENA.MAP;
   const CONFIG = ARENA.CONFIG;
 
-  // Nebelfarbe: entfernte Wände laufen in diesen Ton.
-  const FOG_R = 16;
-  const FOG_G = 20;
-  const FOG_B = 28;
+  // Nebelfarbe: entfernte Flächen laufen in diesen (leicht bläulichen) Ton.
+  const FOG_R = 31;
+  const FOG_G = 37;
+  const FOG_B = 52;
+
+  // Höhe einer Wand in Welteinheiten (1 = Deckenhöhe)
+  const WALL_HEIGHT = 1;
+  // Figurenhöhe als Anteil der Wandhöhe
+  const PLAYER_HEIGHT = 0.82;
+  // Kistenhöhe
+  const CRATE_HEIGHT = 0.34;
 
   /** Farbkanal auf 0..255 begrenzen (bleibt ganzzahlig für die Bit-Packung). */
   function clamp255(v) {
     return v < 0 ? 0 : v > 255 ? 255 : v;
   }
-
-  // Höhe einer Wand in Welteinheiten (1 = Deckenhöhe)
-  const WALL_HEIGHT = 1;
-  // Figurenhöhe als Anteil der Wandhöhe (Spieler wirken etwas kleiner als Räume)
-  const PLAYER_HEIGHT = 0.82;
 
   class Renderer {
     constructor(canvas) {
@@ -58,19 +63,116 @@
       this.cssHeight = 0;
 
       this.walls = root.Textures.buildWalls();
+      this.floorTex = root.Textures.buildFloor();
+      this.ceilingTex = root.Textures.buildCeiling();
       this.playerSprites = new Map();
       this.crateSprites = null;
 
       this.planeLen = Math.tan(((CONFIG.FOV_DEG || 78) * Math.PI) / 360);
-      this.quality = 1; // wird vom Spiel je nach Gerät gesetzt (0.7 = Handy)
+      this.quality = 1; // 1 = volle Auflösung, 0.7 = Handy
+
+      // Kantenabdunklung (Ambient Occlusion) als Nachschlagetabelle
+      this.aoLut = new Float32Array(128);
+      for (let i = 0; i < 128; i++) {
+        const t = i / 127; // 0 = Wandmitte, 1 = Wandkante (Boden/Decke)
+        this.aoLut[i] = 1 - 0.34 * Math.pow(t, 2.4);
+      }
+
+      this.lightmap = this.buildLightmap();
 
       this.resize();
     }
 
+    // ------------------------------------------------------------- Beleuchtung
+
+    /**
+     * Berechnet die Beleuchtung aller Kartenzellen.
+     * Grundlicht ist kühl; Tech-Wände strahlen cyan aus, dazu kommen ein paar
+     * warme Deckenlampen in den Räumen (rein optisch, ohne Spielwirkung).
+     */
+    buildLightmap() {
+      const W = MAP.WIDTH;
+      const H = MAP.HEIGHT;
+      const N = W * H;
+      const lr = new Float32Array(N);
+      const lg = new Float32Array(N);
+      const lb = new Float32Array(N);
+
+      // Grundlicht: neutral-helles Raumlicht mit leicht kühlem Hauch
+      for (let i = 0; i < N; i++) {
+        lr[i] = 0.66;
+        lg[i] = 0.68;
+        lb[i] = 0.74;
+      }
+
+      const addLight = (cx, cz, radius, color, intensity) => {
+        const minX = Math.max(0, Math.floor(cx - radius));
+        const maxX = Math.min(W - 1, Math.ceil(cx + radius));
+        const minZ = Math.max(0, Math.floor(cz - radius));
+        const maxZ = Math.min(H - 1, Math.ceil(cz + radius));
+        const r2 = radius * radius;
+        for (let z = minZ; z <= maxZ; z++) {
+          for (let x = minX; x <= maxX; x++) {
+            const dx = x + 0.5 - cx;
+            const dz = z + 0.5 - cz;
+            const d2 = dx * dx + dz * dz;
+            if (d2 > r2) continue;
+            // weicher Abfall zum Rand
+            const f = Math.pow(1 - Math.sqrt(d2) / radius, 1.7) * intensity;
+            const i = z * W + x;
+            lr[i] += color[0] * f;
+            lg[i] += color[1] * f;
+            lb[i] += color[2] * f;
+          }
+        }
+      };
+
+      // Tech-Wände leuchten (passend zu den Cyan-Streifen der Textur)
+      for (let z = 0; z < H; z++) {
+        for (let x = 0; x < W; x++) {
+          if (MAP.cellType(x, z) === 3) {
+            addLight(x + 0.5, z + 0.5, 4.8, [0.10, 0.34, 0.32], 1.0);
+          }
+        }
+      }
+
+      // Warme Lampen in den vier Räumen und im Zentralbunker
+      const lamps = [
+        { x: 7.0, z: 6.5, c: [0.72, 0.44, 0.18], r: 6.2, i: 1.25 }, // Ziegelraum
+        { x: 24.0, z: 6.5, c: [0.42, 0.52, 0.68], r: 6.2, i: 1.05 }, // Metallraum
+        { x: 7.5, z: 24.5, c: [0.68, 0.42, 0.18], r: 6.2, i: 1.2 }, // Tech-Raum
+        { x: 24.0, z: 24.5, c: [0.70, 0.50, 0.24], r: 6.5, i: 1.15 }, // Hof
+        { x: 15.5, z: 15.5, c: [0.44, 0.52, 0.66], r: 7.0, i: 1.15 }, // Bunker
+        { x: 15.5, z: 6.0, c: [0.30, 0.34, 0.44], r: 7.5, i: 0.75 }, // Nordgang
+        { x: 15.5, z: 25.0, c: [0.30, 0.34, 0.44], r: 7.5, i: 0.75 }, // Südgang
+        { x: 6.0, z: 15.5, c: [0.32, 0.36, 0.46], r: 7.5, i: 0.75 }, // Westgang
+        { x: 25.0, z: 15.5, c: [0.32, 0.36, 0.46], r: 7.5, i: 0.75 }, // Ostgang
+      ];
+      for (const lamp of lamps) addLight(lamp.x, lamp.z, lamp.r, lamp.c, lamp.i);
+
+      // Minimal- und Maximalwerte begrenzen, damit nichts ausbrennt
+      for (let i = 0; i < N; i++) {
+        lr[i] = Math.min(1.45, Math.max(0.34, lr[i]));
+        lg[i] = Math.min(1.45, Math.max(0.36, lg[i]));
+        lb[i] = Math.min(1.50, Math.max(0.40, lb[i]));
+      }
+
+      return { lr, lg, lb, W, H };
+    }
+
+    /** Licht einer Zelle holen (Index einmal berechnen, wenn möglich). */
+    lightIndex(x, z) {
+      const cx = x < 0 ? 0 : x >= this.lightmap.W ? this.lightmap.W - 1 : x;
+      const cz = z < 0 ? 0 : z >= this.lightmap.H ? this.lightmap.H - 1 : z;
+      return cz * this.lightmap.W + cx;
+    }
+
+    // ------------------------------------------------------------------ Puffer
+
     /** Wählt die interne Renderbreite passend zur Geräteleistung. */
     targetColumns() {
-      const base = (CONFIG.RENDER_COLUMNS || 480) * this.quality;
-      return Math.max(220, Math.round(base));
+      const base = (CONFIG.RENDER_COLUMNS || 620) * this.quality;
+      return Math.max(200, Math.round(base));
     }
 
     /** Canvas-Größe an Fenster/Gerätepixel anpassen und Puffer neu anlegen. */
@@ -90,7 +192,6 @@
         this.canvas.height = pixelH;
       }
 
-      // Interne Auflösung: feste Spaltenzahl, Seitenverhältnis beibehalten.
       const cols = Math.min(this.targetColumns(), pixelW);
       const rows = Math.max(48, Math.round((cols * pixelH) / pixelW));
       if (cols === this.cols && rows === this.rows) return;
@@ -104,18 +205,37 @@
       this.zbuf = new Float32Array(cols);
     }
 
-    /** Ändert die Renderqualität (0.5 … 1.5). */
+    /** Ändert die Renderqualität (0.4 … 1.5). */
     setQuality(q) {
       this.quality = Math.max(0.4, Math.min(1.5, q));
       this.cols = 0; // erzwingt Neuaufbau im resize()
       this.resize();
     }
 
-    getPlayerSprite(color) {
-      let sprite = this.playerSprites.get(color);
+    /**
+     * Passt die Qualität an die gemessene Bildrate an (mit Hysterese).
+     * @param {number} avgFrameMs durchschnittliche Bildzeit
+     */
+    autoAdjustQuality(avgFrameMs) {
+      if (avgFrameMs > 23 && this.quality > 0.45) {
+        this.setQuality(this.quality - 0.08);
+        return -1;
+      }
+      if (avgFrameMs < 13 && this.quality < 1) {
+        this.setQuality(this.quality + 0.06);
+        return 1;
+      }
+      return 0;
+    }
+
+    // ------------------------------------------------------------------ Sprites
+
+    getPlayerSprite(color, frame, weapon) {
+      const key = `${color}|${frame}|${weapon}`;
+      let sprite = this.playerSprites.get(key);
       if (!sprite) {
-        sprite = root.Textures.bakePlayerSprite(color);
-        this.playerSprites.set(color, sprite);
+        sprite = root.Textures.bakePlayerSprite(color, frame, weapon);
+        this.playerSprites.set(key, sprite);
       }
       return sprite;
     }
@@ -135,14 +255,17 @@
     /**
      * Zeichnet ein Frame.
      * @param {object} view
-     *   camera:   {x, z, yaw, pitch, bob}
-     *   players:  [{id, x, z, color, name, hp, alive}]
-     *   crates:   [{x, z, type, active}]
-     *   weapon:   Index der aktuellen Waffe
-     *   flash:    0..1 Mündungsfeuer
-     *   recoil:   Rückstoß in CSS-Pixeln
-     *   selfId:   eigene Spieler-ID
-     *   walkPhase:Phase für Waffen-Wippen
+     *   camera:    {x, z, yaw, pitch, bob}
+     *   players:   [{id, x, z, color, name, hp, alive, weapon, moving}]
+     *   crates:    [{x, z, type, active}]
+     *   particles: Partikelliste (client/js/particles.js)
+     *   weapon:    Waffenindex
+     *   flash:     0..1 Mündungsfeuer
+     *   recoil:    Rückstoß in CSS-Pixeln
+     *   slide:     0..1 Verschluss-/Pumpbewegung
+     *   shake:     {x, y} Bildschirmwackeln (Weltkoordinaten bzw. Zeilen)
+     *   walkPhase: Phase für das Waffen-Wippen
+     *   selfId:    eigene Spieler-ID
      */
     render(view) {
       const cam = view.camera;
@@ -151,20 +274,27 @@
       const buf = this.buf;
       const zbuf = this.zbuf;
 
+      // Bildschirmwackeln (x/z in Welteinheiten, y in Bildzeilen)
+      const shake = view.shake || { x: 0, z: 0, y: 0 };
+      const px = cam.x + (shake.x || 0);
+      const pz = cam.z + (shake.z || 0);
+      const camera = { x: px, z: pz, yaw: cam.yaw, pitch: cam.pitch };
+
       const dirX = Math.cos(cam.yaw);
       const dirZ = Math.sin(cam.yaw);
       const planeX = -Math.sin(cam.yaw) * this.planeLen;
       const planeZ = Math.cos(cam.yaw) * this.planeLen;
 
-      // Horizont verschiebt sich mit Blickneigung und Lauf-Wippen.
-      const horizon = rows / 2 - cam.pitch * rows * 0.85 + (cam.bob || 0) * rows;
+      // Horizont verschiebt sich mit Blickneigung, Lauf-Wippen und Wackeln.
+      const horizon = rows / 2 - cam.pitch * rows * 0.85 + (cam.bob || 0) * rows + shake.y * rows;
       const maxView = CONFIG.MAX_VIEW_DISTANCE || 26;
 
-      this.drawFloorCeiling(buf, cols, rows, cam, dirX, dirZ, planeX, planeZ, horizon);
-      this.castWalls(buf, zbuf, cols, rows, cam, dirX, dirZ, planeX, planeZ, horizon, maxView);
-      this.drawEntities(buf, zbuf, cols, rows, view, cam, dirX, dirZ, planeX, planeZ, horizon);
+      this.drawFloorCeiling(buf, cols, rows, camera, dirX, dirZ, planeX, planeZ, horizon);
+      this.castWalls(buf, zbuf, cols, rows, camera, dirX, dirZ, planeX, planeZ, horizon, maxView);
+      this.drawEntities(buf, zbuf, cols, rows, view, camera, dirX, dirZ, planeX, planeZ, horizon);
+      this.drawParticles(buf, zbuf, cols, rows, view, camera, dirX, dirZ, planeX, planeZ, horizon);
 
-      // Puffer auf den Bildschirm zeichnen (nearest neighbour = Retro-Pixel).
+      // Puffer hochskaliert auf den Bildschirm (nearest neighbour = Pixel-Look).
       this.offCtx.putImageData(this.image, 0, 0);
       const ctx = this.ctx;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -174,27 +304,39 @@
 
       // Overlays in CSS-Pixeln
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-      this.drawNameTags(ctx, view, cam, dirX, dirZ, planeX, planeZ, horizon);
+      this.drawNameTags(ctx, view, camera, dirX, dirZ, planeX, planeZ, horizon);
       this.drawWeapon(ctx, view);
     }
 
     /**
-     * Boden und Decke perspektivisch als Kachelmuster zeichnen ("floor
-     * casting"). Für jede Bildzeile ist der Abstand konstant, deshalb werden
-     * die Weltkoordinaten pro Zeile einmal berechnet und dann pro Spalte
-     * fortgeschrieben – das ist deutlich billiger als ein Raycast pro Pixel.
+     * Boden und Decke texturiert zeichnen ("floor casting").
+     * Pro Bildzeile ist der Abstand konstant, die Weltkoordinate läuft mit;
+     * pro Pixel wird die Boden-/Deckentextur abgetastet und mit der Lichtkarte
+     * der jeweiligen Zelle multipliziert.
      */
     drawFloorCeiling(buf, cols, rows, cam, dirX, dirZ, planeX, planeZ, horizon) {
-      const EYE = 0.5; // Augenhöhe in Welteinheiten (halbe Raumhöhe)
+      const EYE = 0.5; // Augenhöhe (halbe Raumhöhe)
       const rx0 = dirX - planeX;
       const rz0 = dirZ - planeZ;
       const rx1 = dirX + planeX;
       const rz1 = dirZ + planeZ;
 
+      const floorPix = this.floorTex.pixels;
+      const ceilPix = this.ceilingTex.pixels;
+      const texMask = this.floorTex.size - 1; // 64 → 63 (Potenz von zwei)
+      const texScale = this.floorTex.size; // Weltkoordinate 0..1 → Texel
+      const texSize = this.floorTex.size;
+      const lm = this.lightmap;
+      const lr = lm.lr;
+      const lg = lm.lg;
+      const lb = lm.lb;
+      const lmW = lm.W;
+      const lmH = lm.H;
+
       for (let y = 0; y < rows; y++) {
         const p = y - horizon;
         const isFloor = p >= 0;
-        // Abstand der Zeile zur Kamera (p=0 ist der Horizont → sehr weit weg)
+        // Abstand dieser Zeile zur Kamera
         const dist = (EYE * rows) / Math.max(0.75, Math.abs(p));
 
         const stepX = (dist * (rx1 - rx0)) / cols;
@@ -202,32 +344,29 @@
         let wx = cam.x + dist * rx0;
         let wz = cam.z + dist * rz0;
 
-        const light = Math.min(1.25, 1.7 / (1 + dist * 0.2));
-        const fog = Math.min(0.92, Math.max(0, (dist - 6) / 22));
-
-        // Grundfarben: staubiger Boden, dunkle Deckenpaneele
-        const cr = isFloor ? 78 : 40;
-        const cg = isFloor ? 68 : 45;
-        const cb = isFloor ? 54 : 56;
-
+        const distFade = 1.95 / (1 + dist * 0.042);
+        const fog = Math.min(0.92, Math.max(0, (dist - 10) / 24));
+        const tex = isFloor ? floorPix : ceilPix;
         const rowStart = y * cols;
+
         for (let x = 0; x < cols; x++) {
-          const cx = wx | 0;
-          const cz = wz | 0;
-          const checker = ((cx + cz) & 1) === 0;
+          let cx = wx | 0;
+          let cz = wz | 0;
+          if (cx < 0) cx = 0;
+          else if (cx >= lmW) cx = lmW - 1;
+          if (cz < 0) cz = 0;
+          else if (cz >= lmH) cz = lmH - 1;
 
-          // Fugen an den Zellrändern zeichnen dem Boden Tiefe.
-          const fx = wx - cx;
-          const fz = wz - cz;
-          const grout = fx < 0.05 || fz < 0.05 ? 0.62 : 1;
+          // Eine Texturkachel pro Kartenzelle
+          const texX = ((wx - cx) * texScale) & texMask;
+          const texY = ((wz - cz) * texScale) & texMask;
+          const c = tex[texY * texSize + texX];
 
-          // Kleine, billige Variation pro Kachel (kein echter Zufall nötig)
-          const jitter = ((cx * 928371 + cz * 123789) & 7) * 2.2;
+          const li = cz * lmW + cx;
+          let r = clamp255((c & 255) * lr[li] * distFade);
+          let g = clamp255(((c >> 8) & 255) * lg[li] * distFade);
+          let b = clamp255(((c >> 16) & 255) * lb[li] * distFade);
 
-          const tone = (checker ? 1 : 0.82) * grout;
-          let r = clamp255((cr + jitter) * tone * light);
-          let g = clamp255((cg + jitter) * tone * light);
-          let b = clamp255((cb + jitter) * tone * light);
           if (fog > 0) {
             r = clamp255(r + (FOG_R - r) * fog);
             g = clamp255(g + (FOG_G - g) * fog);
@@ -241,9 +380,17 @@
       }
     }
 
-    /** Wandpass: ein Raycast pro Bildschirmspalte. */
+    /** Wandpass: ein Raycast pro Bildschirmspalte, mit Lichtkarte und AO. */
     castWalls(buf, zbuf, cols, rows, cam, dirX, dirZ, planeX, planeZ, horizon, maxView) {
       const texSize = root.Textures.TEXTURE_SIZE;
+      const texMask = texSize - 1;
+      const lm = this.lightmap;
+      const lr = lm.lr;
+      const lg = lm.lg;
+      const lb = lm.lb;
+      const lmW = lm.W;
+      const lmH = lm.H;
+      const ao = this.aoLut;
 
       for (let col = 0; col < cols; col++) {
         const cameraX = (2 * col) / cols - 1;
@@ -257,8 +404,6 @@
           continue;
         }
 
-        // castRay liefert die euklidische Distanz; für die Projektion brauchen
-        // wir die senkrechte Distanz zur Bildebene (sonst Fischaugen-Effekt).
         const perp = Math.max(0.02, hit.dist / rayLen);
         zbuf[col] = perp;
 
@@ -269,31 +414,54 @@
         const tex = this.walls[hit.wallType] || this.walls[1];
         let texX = Math.floor(hit.wallX * texSize);
         if (texX < 0) texX = 0;
-        if (texX >= texSize) texX = texSize - 1;
+        else if (texX > texMask) texX = texMask;
 
-        // Beleuchtung: nah = hell, weit = dunkel; Seitenflächen abdunkeln.
-        let light = 1.62 - perp * 0.062;
-        if (hit.side === 1) light *= 0.72;
-        light = Math.max(0.32, Math.min(1.35, light));
-        const fog = Math.min(0.88, Math.max(0, (perp - 7) / 20));
+        // Licht der Zelle direkt vor der Wand (dort steht der Betrachter im Raum)
+        const lx = cam.x + rdx * (hit.dist / rayLen) * 0.94;
+        const lz = cam.z + rdz * (hit.dist / rayLen) * 0.94;
+        let cx = lx | 0;
+        let cz = lz | 0;
+        if (cx < 0) cx = 0;
+        else if (cx >= lmW) cx = lmW - 1;
+        if (cz < 0) cz = 0;
+        else if (cz >= lmH) cz = lmH - 1;
+        const li = cz * lmW + cx;
+
+        let distFade = 1.8 / (1 + perp * 0.05);
+        if (hit.side === 1) distFade *= 0.86; // Seitenflächen leicht abdunkeln
+        const lrCol = lr[li] * distFade;
+        const lgCol = lg[li] * distFade;
+        const lbCol = lb[li] * distFade;
+        const fog = Math.min(0.88, Math.max(0, (perp - 11) / 22));
 
         const yStart = Math.max(0, Math.floor(top));
         const yEnd = Math.min(rows, Math.ceil(bottom));
         const texStep = texSize / lineH;
+        // AO-Nachschlagetabelle: 0 = Wandmitte, 127 = Kante
+        const aoScale = 127 / Math.max(1, lineH);
 
         let texY = (yStart - top) * texStep;
+        let aoIndex = (yStart - top) * aoScale;
+
         for (let y = yStart; y < yEnd; y++) {
           let ty = texY | 0;
           if (ty < 0) ty = 0;
-          if (ty >= texSize) ty = texSize - 1;
+          else if (ty > texMask) ty = texMask;
           texY += texStep;
 
+          // Abstand von der Wandmitte in 0..1 (für die Kantenabdunklung)
+          let a = aoIndex | 0;
+          aoIndex += aoScale;
+          if (a < 0) a = 0;
+          else if (a > 127) a = 127;
+          const edge = a > 63 ? a - 64 : 63 - a; // 0..63
+          const aoFactor = ao[edge << 1];
+
           const c = tex.pixels[ty * texSize + texX];
-          // Kanäle auf 0..255 begrenzen: sonst "läuft" ein zu heller Wert in
-          // die benachbarten Bytes und erzeugt falsche Farben.
-          let r = clamp255((c & 255) * light);
-          let g = clamp255(((c >> 8) & 255) * light);
-          let b = clamp255(((c >> 16) & 255) * light);
+          let r = clamp255((c & 255) * lrCol * aoFactor);
+          let g = clamp255(((c >> 8) & 255) * lgCol * aoFactor);
+          let b = clamp255(((c >> 16) & 255) * lbCol * aoFactor);
+
           if (fog > 0) {
             r = clamp255(r + (FOG_R - r) * fog);
             g = clamp255(g + (FOG_G - g) * fog);
@@ -304,19 +472,28 @@
       }
     }
 
-    /** Billboards (Gegner, Kisten) mit Z-Buffer-Verdeckung zeichnen. */
+    /**
+     * Billboards (Gegner, Kisten) mit Z-Buffer-Verdeckung zeichnen.
+     * Figuren animieren anhand von Position und Zeit, Kisten werfen einen
+     * kleinen Schatten auf den Boden.
+     */
     drawEntities(buf, zbuf, cols, rows, view, cam, dirX, dirZ, planeX, planeZ, horizon) {
       const list = [];
+      const time = view.time || 0;
 
       for (const p of view.players || []) {
         if (!p.alive || p.id === view.selfId) continue;
+        // Lauf-Animation: Frame aus Zeit und Bewegung
+        const frame = p.moving ? 1 + (Math.floor(time * 6) % 2) : 0;
         list.push({
           kind: 'player',
           x: p.x,
           z: p.z,
-          sprite: this.getPlayerSprite(p.color || '#ff5a4d'),
+          color: p.color,
+          sprite: this.getPlayerSprite(p.color || '#ff5a4d', frame, p.weapon | 0),
           height: PLAYER_HEIGHT,
           lift: 0,
+          shadow: 0.34,
         });
       }
 
@@ -327,12 +504,12 @@
           x: c.x,
           z: c.z,
           sprite: this.getCrateSprite(c.type),
-          height: 0.34,
+          height: CRATE_HEIGHT,
           lift: 0.02,
+          shadow: 0.26,
         });
       }
 
-      // Kameratransformation: vorwärts/rückwärts + seitlich
       const invDet = 1 / (planeX * dirZ - dirX * planeZ);
       const drawable = [];
       for (const item of list) {
@@ -341,11 +518,11 @@
         item.transformX = invDet * (dirZ * relX - dirX * relZ);
         item.transformZ = invDet * (-planeZ * relX + planeX * relZ);
         if (item.transformZ <= 0.15) continue; // hinter der Kamera
-        item.dist = Math.hypot(relX, relZ);
         drawable.push(item);
       }
-      // Weit entfernte zuerst zeichnen, damit nahe Figuren davor liegen.
       drawable.sort((a, b) => b.transformZ - a.transformZ);
+
+      const lm = this.lightmap;
 
       for (const item of drawable) {
         const depth = item.transformZ;
@@ -353,19 +530,47 @@
         const screenH = (rows * item.height) / depth;
         const screenW = screenH * (sprite.width / sprite.height);
         const centerX = (cols / 2) * (1 + item.transformX / depth);
-        // Unterkante der Figur steht auf dem Boden an dieser Entfernung.
         const bottom = horizon + rows / (2 * depth) - (rows * item.lift) / depth;
         const top = bottom - screenH;
+
+        // Bodenschatten (weiche Ellipse) – gibt der Figur Standfestigkeit
+        if (item.shadow) {
+          const sCol = Math.round(centerX);
+          if (sCol >= 0 && sCol < cols && depth < zbuf[sCol] + 0.6) {
+            const shadowW = Math.max(2, Math.round((screenW * item.shadow) | 0));
+            const shadowRows = Math.max(1, Math.round(screenH * 0.045));
+            for (let dy = 0; dy < shadowRows; dy++) {
+              const y = Math.round(bottom) + dy;
+              if (y < 0 || y >= rows) continue;
+              const falloff = 1 - dy / shadowRows;
+              for (let dx = -shadowW; dx <= shadowW; dx++) {
+                const cx2 = sCol + dx;
+                if (cx2 < 0 || cx2 >= cols) continue;
+                const t = 1 - Math.abs(dx) / (shadowW + 1);
+                const a = 0.42 * falloff * t * (1 - Math.min(1, depth / 14));
+                if (a <= 0.01) continue;
+                const idx = y * cols + cx2;
+                const c = buf[idx];
+                const r = (c & 255) * (1 - a);
+                const g = ((c >> 8) & 255) * (1 - a);
+                const b = ((c >> 16) & 255) * (1 - a);
+                buf[idx] = (255 << 24) | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
+              }
+            }
+          }
+        }
+
+        // Licht der Zelle, in der die Figur steht
+        const li = this.lightIndex(item.x | 0, item.z | 0);
+        const distFade = 1.75 / (1 + depth * 0.05);
+        const lrS = lm.lr[li] * distFade;
+        const lgS = lm.lg[li] * distFade;
+        const lbS = lm.lb[li] * distFade;
+        const fog = Math.min(0.86, Math.max(0, (depth - 11) / 23));
 
         const x0 = centerX - screenW / 2;
         const colStart = Math.max(0, Math.floor(x0));
         const colEnd = Math.min(cols - 1, Math.ceil(x0 + screenW));
-
-        // Beleuchtung wie bei den Wänden
-        let light = 1.4 - depth * 0.07;
-        light = Math.max(0.2, Math.min(1.2, light));
-        const fog = Math.min(0.85, Math.max(0, (depth - 7) / 20));
-
         const texStepX = sprite.width / screenW;
         const texStepY = sprite.height / screenH;
         const yStart = Math.max(0, Math.floor(top));
@@ -383,9 +588,10 @@
             if (ty < 0 || ty >= sprite.height) continue;
             const c = sprite.pixels[ty * sprite.width + texX];
             if ((c >>> 24) < 40) continue; // transparent
-            let r = clamp255((c & 255) * light);
-            let g = clamp255(((c >> 8) & 255) * light);
-            let b = clamp255(((c >> 16) & 255) * light);
+
+            let r = clamp255((c & 255) * lrS);
+            let g = clamp255(((c >> 8) & 255) * lgS);
+            let b = clamp255(((c >> 16) & 255) * lbS);
             if (fog > 0) {
               r = clamp255(r + (FOG_R - r) * fog);
               g = clamp255(g + (FOG_G - g) * fog);
@@ -398,18 +604,93 @@
     }
 
     /**
-     * Namensschilder über den Figuren – bewusst in voller Auflösung gezeichnet,
-     * damit sie auch auf kleinen Bildschirmen lesbar bleiben. Wände verdecken
-     * sie (Z-Buffer-Prüfung an der Spalte der Figur).
+     * Partikel als kleine Kreise mit Tiefentest. Funken und Mündungsfeuer
+     * werden additiv gemischt (leuchten), Rauch und Blut normal.
+     */
+    drawParticles(buf, zbuf, cols, rows, view, cam, dirX, dirZ, planeX, planeZ, horizon) {
+      const items = view.particles;
+      if (!items || items.length === 0) return;
+
+      const invDet = 1 / (planeX * dirZ - dirX * planeZ);
+
+      for (const pt of items) {
+        const relX = pt.x - cam.x;
+        const relZ = pt.z - cam.z;
+        const tx = invDet * (dirZ * relX - dirX * relZ);
+        const tz = invDet * (-planeZ * relX + planeX * relZ);
+        if (tz <= 0.12) continue;
+
+        const centerX = (cols / 2) * (1 + tx / tz);
+        // Höhe 0..1 in Bildzeilen umrechnen (Bodenlinie − Höhe)
+        const floorY = horizon + rows / (2 * tz);
+        const centerY = floorY - (rows * pt.y) / tz;
+        const radius = Math.max(0.6, ((rows * pt.size) / tz) * 0.5);
+
+        const lifeRatio = Math.max(0, Math.min(1, pt.life / pt.maxLife));
+        const alpha = pt.kind === 'smoke' ? 0.42 * lifeRatio : Math.min(1, lifeRatio * 1.4);
+        if (alpha <= 0.01) continue;
+
+        const colStart = Math.max(0, Math.floor(centerX - radius));
+        const colEnd = Math.min(cols - 1, Math.ceil(centerX + radius));
+        const rowStartY = Math.max(0, Math.floor(centerY - radius));
+        const rowEndY = Math.min(rows - 1, Math.ceil(centerY + radius));
+        const r2 = radius * radius;
+        const cr = pt.color[0];
+        const cg = pt.color[1];
+        const cb = pt.color[2];
+
+        for (let col = colStart; col <= colEnd; col++) {
+          if (tz >= zbuf[col]) continue; // hinter einer Wand
+          const dx = col - centerX;
+          const dx2 = dx * dx;
+          if (dx2 > r2) continue;
+          for (let y = rowStartY; y <= rowEndY; y++) {
+            const dy = y - centerY;
+            const d2 = dx2 + dy * dy;
+            if (d2 > r2) continue;
+            // weicher Rand
+            const edge = 1 - Math.sqrt(d2) / radius;
+            const a = alpha * Math.min(1, edge * 1.8);
+            if (a <= 0.01) continue;
+
+            const idx = y * cols + col;
+            const c = buf[idx];
+            const br = c & 255;
+            const bg = (c >> 8) & 255;
+            const bb = (c >> 16) & 255;
+
+            let r;
+            let g;
+            let b;
+            if (pt.additive) {
+              r = br + cr * a;
+              g = bg + cg * a;
+              b = bb + cb * a;
+            } else {
+              r = br + (cr - br) * a;
+              g = bg + (cg - bg) * a;
+              b = bb + (cb - bb) * a;
+            }
+            buf[idx] =
+              (255 << 24) | ((clamp255(b) | 0) << 16) | ((clamp255(g) | 0) << 8) | (clamp255(r) | 0);
+          }
+        }
+      }
+    }
+
+    /**
+     * Namensschilder über den Figuren – in voller Auflösung, damit sie auch auf
+     * kleinen Bildschirmen lesbar bleiben. Wände verdecken sie.
      */
     drawNameTags(ctx, view, cam, dirX, dirZ, planeX, planeZ, horizon) {
-      const scale = this.canvas.width / this.cols; // Pufferpixel → Canvas-Pixel
+      const scale = this.canvas.width / this.cols;
       const dpr = this.dpr;
       const invDet = 1 / (planeX * dirZ - dirX * planeZ);
 
       ctx.textAlign = 'center';
-      ctx.textBaseline = 'bottom';
-      ctx.font = `600 ${Math.round(13 * dpr)}px system-ui, sans-serif`;
+      ctx.textBaseline = 'middle';
+      const fontSize = Math.round(13 * dpr);
+      ctx.font = `600 ${fontSize}px system-ui, sans-serif`;
 
       for (const p of view.players || []) {
         if (!p.alive || p.id === view.selfId) continue;
@@ -423,194 +704,391 @@
         const centerCol = (this.cols / 2) * (1 + tx / tz);
         const colIndex = Math.round(centerCol);
         if (colIndex < 0 || colIndex >= this.cols) continue;
-        if (tz >= this.zbuf[colIndex] + 0.4) continue; // hinter einer Wand
+        if (tz >= this.zbuf[colIndex] + 0.4) continue;
 
-        // Kopfposition: Oberkante der Figur (wie im Billboard-Pass)
         const bottomBuf = horizon + this.rows / (2 * tz);
         const topBuf = bottomBuf - (this.rows * PLAYER_HEIGHT) / tz;
 
         const screenX = (centerCol * scale) / dpr;
         const screenY = (topBuf * scale) / dpr;
 
-        // Namensschild
         const label = p.name || 'Gegner';
         const textW = ctx.measureText(label).width;
-        const boxW = textW + 12 * dpr;
-        const boxH = Math.round(17 * dpr);
+        const padX = 7 * dpr;
+        const boxW = textW + padX * 2;
+        const boxH = fontSize + 6 * dpr;
         const boxX = screenX - boxW / 2;
-        const boxY = screenY - boxH - 6 * dpr;
+        const boxY = screenY - boxH - 9 * dpr;
+        const radius = Math.min(6 * dpr, boxH / 2);
 
-        ctx.globalAlpha = 0.72;
-        ctx.fillStyle = 'rgba(0,0,0,0.75)';
-        ctx.fillRect(boxX, boxY, boxW, boxH);
-        ctx.globalAlpha = 1;
+        // Hintergrund mit abgerundeten Ecken
+        ctx.fillStyle = 'rgba(6,9,13,0.78)';
+        ctx.beginPath();
+        if (ctx.roundRect) ctx.roundRect(boxX, boxY, boxW, boxH, radius);
+        else ctx.rect(boxX, boxY, boxW, boxH);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+        ctx.lineWidth = dpr;
+        ctx.stroke();
 
-        // Lebensbalken unter dem Namen
+        // Lebensbalken
         const hpRatio = Math.max(0, Math.min(1, (p.hp || 0) / 100));
+        const barH = Math.max(2, Math.round(3 * dpr));
         ctx.fillStyle = 'rgba(255,255,255,0.16)';
-        ctx.fillRect(boxX, boxY + boxH, boxW, Math.max(2, Math.round(3 * dpr)));
+        ctx.fillRect(boxX, boxY + boxH, boxW, barH);
         ctx.fillStyle = hpRatio > 0.5 ? '#5bd66a' : hpRatio > 0.22 ? '#e8c14a' : '#e04b3a';
-        ctx.fillRect(boxX, boxY + boxH, boxW * hpRatio, Math.max(2, Math.round(3 * dpr)));
+        ctx.fillRect(boxX, boxY + boxH, boxW * hpRatio, barH);
 
         ctx.fillStyle = p.color || '#ffffff';
-        ctx.fillText(label, screenX, boxY + boxH - 3 * dpr);
+        ctx.fillText(label, screenX, boxY + boxH / 2 + dpr * 0.5);
       }
       ctx.globalAlpha = 1;
     }
 
+    // ---------------------------------------------------------------- Waffe --
+
     /**
      * Waffe in der Hand (First-Person-Viewmodel). Wird direkt mit Canvas-2D
-     * gezeichnet: grobe Formen reichen, um die drei Waffen zu unterscheiden.
+     * gezeichnet – mit Verlauf, Griffen und Verschlussbewegung.
      */
     drawWeapon(ctx, view) {
       const w = this.cssWidth;
       const h = this.cssHeight;
       const weapon = view.weapon | 0;
       const bob = view.walkPhase || 0;
-      const bobX = Math.sin(bob) * 7;
+      const bobX = Math.sin(bob) * 6;
       const bobY = Math.abs(Math.cos(bob)) * 5;
       const recoil = view.recoil || 0;
+      const slide = Math.max(0, Math.min(1, view.slide || 0));
 
-      const scale = Math.min(w, h) / (view.touchMode ? 470 : 420);
-      const baseX = (view.touchMode ? w * 0.56 : w * 0.7) + bobX - recoil * 0.25;
-      const baseY = h + bobY + recoil * 1.1 - (view.touchMode ? h * 0.09 : 0);
+      // Waffe leicht gedreht in der Hand - wirkt natuerlicher als senkrecht.
+      const rot = (-20 * Math.PI) / 180;
+      const scale = Math.min(w, h) / (view.touchMode ? 520 : 500);
+      const baseX = (view.touchMode ? w * 0.60 : w * 0.74) + bobX - recoil * 0.2;
+      const baseY = h + 12 + bobY + recoil * 1.1 - (view.touchMode ? h * 0.09 : 0);
 
       ctx.save();
       ctx.translate(baseX, baseY);
+      ctx.rotate(rot);
       ctx.scale(scale, scale);
-      // Weicher Schatten hebt die Waffe vom Hintergrund ab
-      ctx.shadowColor = 'rgba(0,0,0,0.6)';
-      ctx.shadowBlur = 10 * scale;
+      ctx.shadowColor = 'rgba(0,0,0,0.5)';
+      ctx.shadowBlur = 14 * scale;
+      ctx.lineJoin = 'round';
 
-      if (weapon === 1) this.drawRifle(ctx);
-      else if (weapon === 2) this.drawShotgun(ctx);
-      else this.drawPistol(ctx);
+      if (weapon === 1) this.drawRifle(ctx, slide);
+      else if (weapon === 2) this.drawShotgun(ctx, slide);
+      else this.drawPistol(ctx, slide);
 
       ctx.shadowBlur = 0;
       ctx.restore();
 
-      // Mündungsfeuer
+      // Muendungsfeuer: lokale Muendungsposition mit derselben Transformation
       if (view.flash > 0.01) {
-        const mx = baseX + (weapon === 2 ? 4 : 6) * scale;
-        const my = baseY - (weapon === 2 ? 118 : weapon === 1 ? 132 : 96) * scale;
-        const size = (weapon === 2 ? 66 : weapon === 1 ? 48 : 38) * scale * (0.6 + view.flash * 0.7);
+        const muzzle = weapon === 2
+          ? { x: 0, y: -186, size: 78 }
+          : weapon === 1
+            ? { x: 0, y: -182, size: 58 }
+            : { x: 0, y: -126, size: 46 };
+        const cos = Math.cos(rot);
+        const sin = Math.sin(rot);
+        const mx = baseX + (muzzle.x * cos - muzzle.y * sin) * scale;
+        const my = baseY + (muzzle.x * sin + muzzle.y * cos) * scale;
+        const size = muzzle.size * scale * (0.7 + view.flash * 0.8);
+
         const grad = ctx.createRadialGradient(mx, my, 0, mx, my, size);
-        grad.addColorStop(0, `rgba(255,255,235,${0.95 * view.flash})`);
-        grad.addColorStop(0.35, `rgba(255,206,90,${0.8 * view.flash})`);
-        grad.addColorStop(0.7, `rgba(255,120,40,${0.35 * view.flash})`);
-        grad.addColorStop(1, 'rgba(255,80,0,0)');
+        grad.addColorStop(0, 'rgba(255,255,240,' + (0.95 * view.flash) + ')');
+        grad.addColorStop(0.3, 'rgba(255,224,130,' + (0.85 * view.flash) + ')');
+        grad.addColorStop(0.65, 'rgba(255,140,50,' + (0.4 * view.flash) + ')');
+        grad.addColorStop(1, 'rgba(255,90,0,0)');
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.arc(mx, my, size, 0, Math.PI * 2);
         ctx.fill();
+
+        // Flammenzacken
+        ctx.fillStyle = 'rgba(255,236,175,' + (0.9 * view.flash) + ')';
+        ctx.beginPath();
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * Math.PI * 2 + (view.time || 0) * 14;
+          const r = size * (i % 2 === 0 ? 1.2 : 0.4);
+          const px = mx + Math.cos(a) * r;
+          const py = my + Math.sin(a) * r * 0.85;
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
       }
     }
 
-    drawPistol(ctx) {
-      // Lauf/Schlitten
-      ctx.fillStyle = '#4d5867';
-      ctx.fillRect(-16, -104, 32, 30);
-      ctx.fillStyle = '#2e3743';
-      ctx.fillRect(-16, -104, 32, 8);
-      ctx.fillStyle = '#0a0d11';
-      ctx.fillRect(-7, -110, 14, 8);
-      ctx.fillStyle = 'rgba(255,255,255,0.16)';
-      ctx.fillRect(-16, -98, 32, 3);
-
-      // Abzugsbügel / Rahmen
-      ctx.fillStyle = '#3c4451';
+    /** Handschuh am Griff (von allen Waffen benutzt). */
+    drawHand(ctx, x, y, w, h, angle = 0) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(angle);
+      const grad = ctx.createLinearGradient(0, -h / 2, 0, h / 2);
+      grad.addColorStop(0, '#4b5665');
+      grad.addColorStop(1, '#2a313b');
+      ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.moveTo(-16, -76);
-      ctx.lineTo(16, -76);
-      ctx.lineTo(14, -58);
-      ctx.lineTo(-14, -58);
-      ctx.closePath();
+      if (ctx.roundRect) ctx.roundRect(-w / 2, -h / 2, w, h, Math.min(7, h / 2));
+      else ctx.rect(-w / 2, -h / 2, w, h);
       ctx.fill();
-
-      // Griff nach rechts unten (klassische FPS-Perspektive)
-      ctx.fillStyle = '#39414e';
-      ctx.beginPath();
-      ctx.moveTo(-6, -60);
-      ctx.lineTo(22, -60);
-      ctx.lineTo(40, 30);
-      ctx.lineTo(8, 30);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = 'rgba(0,0,0,0.4)';
-      for (let i = 0; i < 4; i++) ctx.fillRect(2 + i * 3, -48 + i * 16, 26, 6);
+      ctx.strokeStyle = 'rgba(8,11,15,0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+      // Fingerandeutung
+      ctx.strokeStyle = 'rgba(10,14,19,0.55)';
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 3; i++) {
+        const fy = -h / 2 + (h / 4) * (i + 1);
+        ctx.beginPath();
+        ctx.moveTo(-w / 2 + 2, fy);
+        ctx.lineTo(w / 2 - 2, fy);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
-    drawRifle(ctx) {
-      ctx.fillStyle = '#38424f';
+    /** Pistole: breiter Schlitten, Rahmen, Griff mit Hand. */
+    drawPistol(ctx, slide) {
+      const back = slide * 16;
+
+      // Unterarm
+      ctx.fillStyle = '#232a34';
       ctx.beginPath();
-      ctx.moveTo(-26, -6);
-      ctx.lineTo(26, -6);
-      ctx.lineTo(22, -128);
-      ctx.lineTo(-20, -128);
-      ctx.closePath();
-      ctx.fill();
-
-      // Lauf
-      ctx.fillStyle = '#262e38';
-      ctx.fillRect(-8, -150, 16, 30);
-      ctx.fillStyle = '#0a0d11';
-      ctx.fillRect(-5, -156, 10, 8);
-
-      // Korpus-Details
-      ctx.fillStyle = 'rgba(255,255,255,0.12)';
-      ctx.fillRect(-24, -110, 46, 4);
-      ctx.fillStyle = 'rgba(90,200,255,0.5)';
-      ctx.fillRect(-18, -96, 10, 3);
-
-      // Magazin
-      ctx.fillStyle = '#465263';
-      ctx.beginPath();
-      ctx.moveTo(-14, -30);
-      ctx.lineTo(14, -30);
-      ctx.lineTo(10, 26);
-      ctx.lineTo(-18, 26);
+      ctx.moveTo(-34, 44);
+      ctx.lineTo(34, 44);
+      ctx.lineTo(44, 180);
+      ctx.lineTo(-44, 180);
       ctx.closePath();
       ctx.fill();
 
       // Griff
-      ctx.fillStyle = '#333b47';
-      ctx.fillRect(16, -28, 16, 50);
+      const grip = ctx.createLinearGradient(-14, -60, 26, 30);
+      grip.addColorStop(0, '#4a5564');
+      grip.addColorStop(1, '#2b323d');
+      ctx.fillStyle = grip;
+      ctx.beginPath();
+      ctx.moveTo(-14, -62);
+      ctx.lineTo(20, -62);
+      ctx.lineTo(32, 22);
+      ctx.lineTo(-4, 22);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      for (let i = 0; i < 4; i++) ctx.fillRect(-10 + i * 2, -50 + i * 16, 26, 6);
+
+      // Rahmen und Abzugsbuegel
+      ctx.fillStyle = '#39424f';
+      ctx.beginPath();
+      ctx.moveTo(-22, -84);
+      ctx.lineTo(26, -84);
+      ctx.lineTo(24, -58);
+      ctx.lineTo(-20, -58);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(10,14,19,0.8)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(2, -60, 12, 0, Math.PI);
+      ctx.stroke();
+
+      // Schlitten
+      const slideGrad = ctx.createLinearGradient(-26, -124, 26, -70);
+      slideGrad.addColorStop(0, '#78859a');
+      slideGrad.addColorStop(0.5, '#525d6b');
+      slideGrad.addColorStop(1, '#333b46');
+      ctx.fillStyle = slideGrad;
+      ctx.beginPath();
+      ctx.moveTo(-24, -122 + back);
+      ctx.lineTo(26, -122 + back);
+      ctx.lineTo(26, -80 + back);
+      ctx.lineTo(-24, -80 + back);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(8,11,15,0.85)';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      // Laufoeffnung, Kimme, Auswurf
+      ctx.fillStyle = '#0a0d11';
+      ctx.fillRect(-8, -128 + back, 16, 9);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(-24, -118 + back, 50, 3);
+      ctx.fillStyle = '#20262f';
+      ctx.fillRect(-14, -126 + back, 5, 6);
+      ctx.fillRect(10, -126 + back, 5, 6);
+      ctx.fillStyle = 'rgba(0,0,0,0.45)';
+      ctx.fillRect(12, -112 + back, 12, 14);
+
+      // Hand am Griff
+      this.drawHand(ctx, 8, -36, 26, 34, 0.4);
     }
 
-    drawShotgun(ctx) {
-      // Doppelläufig, breiter Block
-      ctx.fillStyle = '#50392a';
+    /** Sturmgewehr: Gehaeuse, Lauf mit Kuehlrippen, Magazin, zwei Haende. */
+    drawRifle(ctx, slide) {
+      const back = slide * 12;
+
+      // Unterarm
+      ctx.fillStyle = '#232a34';
       ctx.beginPath();
-      ctx.moveTo(-30, -8);
-      ctx.lineTo(30, -8);
-      ctx.lineTo(24, -92);
-      ctx.lineTo(-24, -92);
+      ctx.moveTo(-30, 40);
+      ctx.lineTo(40, 40);
+      ctx.lineTo(50, 180);
+      ctx.lineTo(-40, 180);
       ctx.closePath();
       ctx.fill();
 
-      // Läufe
-      ctx.fillStyle = '#2b333e';
-      ctx.fillRect(-20, -150, 16, 62);
-      ctx.fillRect(4, -150, 16, 62);
+      // Schulterstuetzung
+      const stock = ctx.createLinearGradient(-44, -20, 10, 40);
+      stock.addColorStop(0, '#3d4756');
+      stock.addColorStop(1, '#252c36');
+      ctx.fillStyle = stock;
+      ctx.beginPath();
+      ctx.moveTo(-46, -18);
+      ctx.lineTo(2, -18);
+      ctx.lineTo(8, 40);
+      ctx.lineTo(-38, 44);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.07)';
+      ctx.fillRect(-42, -12, 44, 5);
+
+      // Gehaeuse
+      const body = ctx.createLinearGradient(-34, -130, 34, -20);
+      body.addColorStop(0, '#6a7788');
+      body.addColorStop(0.45, '#46515f');
+      body.addColorStop(1, '#2b333d');
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.moveTo(-32, -20);
+      ctx.lineTo(30, -20);
+      ctx.lineTo(27, -124 - back);
+      ctx.lineTo(-26, -124 - back);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(8,11,15,0.8)';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Lauf mit Kuehlrippen
+      ctx.fillStyle = '#1d242c';
+      ctx.fillRect(-12, -176 - back, 24, 54);
+      ctx.fillStyle = 'rgba(190,215,240,0.14)';
+      for (let i = 0; i < 4; i++) ctx.fillRect(-12, -168 - back + i * 11, 24, 4);
       ctx.fillStyle = '#0a0d11';
-      ctx.fillRect(-17, -152, 10, 6);
-      ctx.fillRect(7, -152, 10, 6);
+      ctx.fillRect(-7, -184 - back, 14, 10);
+      ctx.fillStyle = '#20262f';
+      ctx.fillRect(-3, -192 - back, 6, 9); // Korn
 
-      // Holzkolben-Andeutung
-      ctx.fillStyle = '#75502e';
-      ctx.fillRect(-24, -40, 48, 16);
-      ctx.fillStyle = 'rgba(255,255,255,0.10)';
-      ctx.fillRect(-22, -38, 44, 3);
+      // Details: Staubschutzklappe, Schiene, Kontrollleuchte
+      ctx.fillStyle = 'rgba(0,0,0,0.42)';
+      ctx.fillRect(10, -104 - back, 16, 20);
+      ctx.fillStyle = 'rgba(255,255,255,0.13)';
+      ctx.fillRect(-30, -116 - back, 56, 3);
+      ctx.fillStyle = 'rgba(90,210,255,0.6)';
+      ctx.fillRect(-24, -100 - back, 14, 3);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      for (let i = 0; i < 5; i++) ctx.fillRect(-30, -92 - back + i * 14, 58, 3);
 
-      // Vorderschaft
-      ctx.fillStyle = '#81603a';
+      // Magazin
+      const mag = ctx.createLinearGradient(-18, -40, 18, 52);
+      mag.addColorStop(0, '#4a5564');
+      mag.addColorStop(1, '#242b34');
+      ctx.fillStyle = mag;
       ctx.beginPath();
-      ctx.moveTo(-22, -96);
-      ctx.lineTo(22, -96);
-      ctx.lineTo(20, -60);
-      ctx.lineTo(-20, -60);
+      ctx.moveTo(-16, -34);
+      ctx.lineTo(16, -34);
+      ctx.lineTo(24, 52);
+      ctx.lineTo(-8, 52);
       ctx.closePath();
       ctx.fill();
+      ctx.strokeStyle = 'rgba(8,11,15,0.8)';
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.fillRect(-14, -22, 30, 4);
+      ctx.fillRect(-12, 2, 32, 4);
+
+      // Haende: Abzughand und Vorderschaft
+      this.drawHand(ctx, 14, -26, 26, 34, 0.3);
+      this.drawHand(ctx, -8, -104 - back, 30, 26, -0.2);
+    }
+
+    /** Schrotflinte: Doppellaeufe, hoelzerner Vorderschaft, Pumpe bewegt sich. */
+    drawShotgun(ctx, slide) {
+      const pump = slide * 18;
+
+      // Unterarm
+      ctx.fillStyle = '#232a34';
+      ctx.beginPath();
+      ctx.moveTo(-34, 44);
+      ctx.lineTo(36, 44);
+      ctx.lineTo(48, 180);
+      ctx.lineTo(-42, 180);
+      ctx.closePath();
+      ctx.fill();
+
+      // Kolben (Holz)
+      const wood = ctx.createLinearGradient(-44, -20, 26, 50);
+      wood.addColorStop(0, '#96693c');
+      wood.addColorStop(0.5, '#74502c');
+      wood.addColorStop(1, '#472e18');
+      ctx.fillStyle = wood;
+      ctx.beginPath();
+      ctx.moveTo(-44, -18);
+      ctx.lineTo(4, -18);
+      ctx.lineTo(12, 48);
+      ctx.lineTo(-34, 50);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.10)';
+      ctx.fillRect(-40, -12, 40, 5);
+
+      // Systemkasten
+      ctx.fillStyle = '#39424f';
+      ctx.fillRect(-30, -104, 58, 86);
+      ctx.strokeStyle = 'rgba(8,11,15,0.85)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(-30, -104, 58, 86);
+      ctx.fillStyle = 'rgba(0,0,0,0.35)';
+      ctx.fillRect(-24, -86, 46, 7);
+
+      // Doppellaeufe
+      const barrel = ctx.createLinearGradient(-26, -186, 26, -100);
+      barrel.addColorStop(0, '#66727f');
+      barrel.addColorStop(0.45, '#39434f');
+      barrel.addColorStop(1, '#20262e');
+      ctx.fillStyle = barrel;
+      ctx.fillRect(-26, -192, 23, 92);
+      ctx.fillRect(3, -192, 23, 92);
+      ctx.fillStyle = 'rgba(255,255,255,0.16)';
+      ctx.fillRect(-25, -188, 4, 84);
+      ctx.fillRect(4, -188, 4, 84);
+      ctx.fillStyle = '#070a0d';
+      ctx.fillRect(-23, -196, 17, 9);
+      ctx.fillRect(6, -196, 17, 9);
+
+      // Vorderschaft (Pumpe)
+      const pumpGrad = ctx.createLinearGradient(-34, -150, 34, -96);
+      pumpGrad.addColorStop(0, '#a87945');
+      pumpGrad.addColorStop(1, '#5b3f22');
+      ctx.fillStyle = pumpGrad;
+      ctx.beginPath();
+      ctx.moveTo(-34, -132 + pump);
+      ctx.lineTo(34, -132 + pump);
+      ctx.lineTo(31, -96 + pump);
+      ctx.lineTo(-31, -96 + pump);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(8,11,15,0.75)';
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(0,0,0,0.32)';
+      for (let i = 0; i < 5; i++) ctx.fillRect(-30, -126 + pump + i * 6, 60, 2);
+
+      // Haende
+      this.drawHand(ctx, 12, -32, 26, 34, 0.3);
+      this.drawHand(ctx, -6, -118 + pump, 34, 28, -0.15);
     }
   }
 

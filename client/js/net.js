@@ -40,6 +40,17 @@
     }
 
     /**
+     * Adresse des zentralen Servers aus der Konfiguration, oder '' wenn
+     * keiner eingetragen ist (= gleiche Adresse wie diese Seite).
+     */
+    static centralUrl() {
+      const configured = window.ARENA && window.ARENA.CONFIG
+        ? window.ARENA.CONFIG.DEFAULT_SERVER
+        : '';
+      return configured ? Net.resolveUrl(configured) : '';
+    }
+
+    /**
      * Wandelt eine beliebige Server-Angabe in eine WebSocket-URL um.
      * Erlaubt sind:
      *   ""                        → gleiche Adresse wie die Seite (Standard)

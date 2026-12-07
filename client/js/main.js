@@ -61,10 +61,11 @@
     const name = (nameInput.value || '').trim().slice(0, CONFIG.PLAYER.maxNameLength);
     pendingName = name || 'Spieler';
 
-    // Server-Adresse: Feld > ?server=… > gleiche Adresse wie diese Seite.
+    // Reihenfolge: eigenes Feld > ?server=… > zentraler Server (config.js)
+    // > derselbe Host, von dem die Seite geladen wurde.
     const typed = (serverInput.value || '').trim();
     const query = new URLSearchParams(window.location.search).get('server');
-    const url = Net.resolveUrl(typed || query || '');
+    const url = Net.resolveUrl(typed || query || Net.centralUrl() || '');
 
     try {
       localStorage.setItem('doom-arena-name', pendingName);
@@ -227,6 +228,22 @@
     hud.setMenuStatus(
       'Hinweis: Diese Seite muss über den Server geöffnet werden (npm start), nicht als Datei.'
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Zentraler Server: direkt beitreten, ohne Klick und ohne eigenen Server
+  // ---------------------------------------------------------------------------
+  // Ist in shared/config.js ein DEFAULT_SERVER eingetragen (z. B. der eine
+  // öffentliche Server), verbindet sich der Browser beim Laden von selbst.
+  const centralUrl = Net.centralUrl();
+  if (centralUrl) {
+    serverInput.placeholder = `automatisch: ${centralUrl}`;
+    if (CONFIG.AUTO_JOIN !== false && window.location.protocol !== 'file:') {
+      hud.setMenuStatus('Verbinde mit dem zentralen Server …');
+      setTimeout(() => {
+        if (!net.connected) connect();
+      }, 300);
+    }
   }
 
   // Verstecktes Debug-Objekt für die Entwicklerkonsole

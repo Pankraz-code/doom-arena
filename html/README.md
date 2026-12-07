@@ -7,6 +7,10 @@ eigener Webspace, Schulserver …).
 
 ## Wichtig: der Spielserver läuft separat
 
+> **Tipp:** Ist in `shared/config.js` ein `DEFAULT_SERVER` eingetragen (der eine
+> öffentliche Server, siehe Haupt-README), verbindet sich diese Seite beim Öffnen
+> **automatisch** dorthin. Dann muss niemand eine Server-Adresse eingeben.
+
 Die Seite enthält nur den Client. Für Multiplayer muss irgendwo der
 Node.js-Server aus diesem Repository laufen (`npm start`). Danach seine
 Adresse im Spiel eintragen:
