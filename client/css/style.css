@@ -769,6 +769,16 @@ body.playing #scene {
   border: 2px solid rgba(140, 210, 255, 0.65);
 }
 
+/* Zielen ist ein Schalter: Der aktive Zustand muss auf einen Blick sichtbar
+   sein, weil der Finger den Knopf nach dem Tippen wieder verlässt. */
+.touch-btn.aim.pressed {
+  background: radial-gradient(circle at 40% 35%, rgba(140, 235, 255, 0.9), rgba(24, 96, 150, 0.9));
+  border-color: #a9ecff;
+  color: #04202c;
+  box-shadow: 0 0 20px rgba(120, 220, 255, 0.65);
+  transform: scale(1.02);
+}
+
 .touch-btn.fire {
   width: 104px;
   height: 104px;

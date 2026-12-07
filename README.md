@@ -199,9 +199,8 @@ Bild die Maus zurück. Mit den Pfeiltasten lässt sich zusätzlich drehen (links
 | `R` | Nachladen |
 | `Shift` | Sprinten |
 | `Rechtsklick` | **Zielen** (Zoom, weniger Streuung, halbes Tempo) |
-| `Maus bewegen` | Umsehen – ohne Klick, ohne Zeigersperre |
 | `Linksklick` | Feuern (halten = Dauerfeuer im Waffenrhythmus) |
-| Maus absetzen | Umsetzen und weiterdrehen – nichts dreht von selbst |
+| `Esc` | Maus freigeben (danach dreht sie bis zum Bildrand) |
 
 ### Touch (Smartphone/Tablet)
 
@@ -209,8 +208,9 @@ Bild die Maus zurück. Mit den Pfeiltasten lässt sich zusätzlich drehen (links
 | --- | --- |
 | Joystick unten links | Laufen |
 | Wischen auf der rechten Bildschirmhälfte | Umsehen |
-| `FEUER` unten rechts | Schießen |
-| `ZIEL` unten rechts (halten) | Zielen (Zoom) |
+| `FEUER` unten rechts | **Dauerfeuer**, solange der Finger liegt – bei jeder Waffe im Rhythmus der Waffe |
+| `ZIEL` unten rechts (antippen) | **Schalter**: einmal tippen = zielen an, nochmal tippen = aus. dabei weiter feuern und umsehen |
+| Finger leicht verrutschen | bricht das Feuer nicht ab (Zeiger wird am Knopf gehalten) |
 | Buttons mit Waffensymbolen | Waffe wechseln |
 | `R` | Nachladen |
 | 🔇 / 📱 oben | Ton an/aus, Steuerung umschalten |

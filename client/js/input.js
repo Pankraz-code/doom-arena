@@ -64,6 +64,8 @@
 
       this.joystickEl = null;
       this.joystickKnob = null;
+      this.aimBtn = null;
+      this.fireBtn = null;
       this.lookZoneEl = null;
       this.touchRoot = null;
 
@@ -178,7 +180,7 @@
 
         // Rechtsklick = zielen (Kimme und Korn).
         if (e.button === 2) {
-          this.aiming = true;
+          this.setAiming(true);
           return;
         }
         if (e.button === 0) this.fire = true;
@@ -186,12 +188,12 @@
 
       root.addEventListener('mouseup', (e) => {
         if (e.button === 0) this.fire = false;
-        if (e.button === 2) this.aiming = false;
+        if (e.button === 2) this.setAiming(false);
       });
 
       // Fenster/Zeiger verloren → nicht "für immer" zielen.
       root.addEventListener('blur', () => {
-        this.aiming = false;
+        this.setAiming(false);
         this.fire = false;
       });
 
@@ -203,7 +205,7 @@
         // Zielen/Feuer nicht hängen bleiben.
         this.pointerLocked = document.pointerLockElement === this.canvas;
         if (!this.pointerLocked) {
-          this.aiming = false;
+          this.setAiming(false);
           this.fire = false;
         }
       });
@@ -331,6 +333,18 @@
       if (this.pitch < -MAX_PITCH) this.pitch = -MAX_PITCH;
     }
 
+    /**
+     * Zielen (Kimme und Korn) setzen – auch für den Touch-Schalter, damit der
+     * Knopf seinen Zustand anzeigt.
+     */
+    setAiming(on) {
+      this.aiming = on === true;
+      if (this.aimBtn) {
+        this.aimBtn.classList.toggle('pressed', this.aiming);
+        this.aimBtn.setAttribute('aria-pressed', this.aiming ? 'true' : 'false');
+      }
+    }
+
     selectWeapon(index) {
       if (this.opts.onWeapon) this.opts.onWeapon(index);
     }
@@ -345,18 +359,30 @@
      */
     bindTouchButtons(els) {
       if (els.fire) {
+        this.fireBtn = els.fire;
+        // Dauerfeuer: Solange der Finger auf FEUER liegt, bleibt "feuern"
+        // gesetzt – der Server begrenzt nur über die Feuerrate der Waffe.
+        // setPointerCapture hält den Finger am Knopf, auch wenn er minimal
+        // verrutscht (wichtig auf iPad/Safari, sonst bricht das Feuer ab).
         const start = (e) => {
           e.preventDefault();
+          try {
+            els.fire.setPointerCapture(e.pointerId);
+          } catch {
+            /* synthetische Events haben keinen echten Zeiger */
+          }
           this.fire = true;
+          els.fire.classList.add('pressed');
         };
         const stop = (e) => {
-          e.preventDefault();
+          if (e) e.preventDefault();
           this.fire = false;
+          els.fire.classList.remove('pressed');
         };
         els.fire.addEventListener('pointerdown', start);
         els.fire.addEventListener('pointerup', stop);
         els.fire.addEventListener('pointercancel', stop);
-        els.fire.addEventListener('pointerleave', stop);
+        els.fire.addEventListener('lostpointercapture', stop);
       }
       if (els.reload) {
         els.reload.addEventListener('pointerdown', (e) => {
@@ -364,22 +390,16 @@
           this.requestReload();
         });
       }
-      // Touch: Zielknopf halten = zielen (Kimme und Korn).
+      // Touch: Zielknopf ist ein SCHALTER – einmal tippen = zielen an,
+      // nochmal tippen = aus. So bleibt eine Hand frei zum Feuern und
+      // Umsehen, während Kimme und Korn aktiv sind.
       if (els.aim) {
-        const start = (e) => {
+        this.aimBtn = els.aim;
+        els.aim.setAttribute('aria-pressed', 'false');
+        els.aim.addEventListener('pointerdown', (e) => {
           e.preventDefault();
-          this.aiming = true;
-          els.aim.classList.add('pressed');
-        };
-        const stop = (e) => {
-          if (e) e.preventDefault();
-          this.aiming = false;
-          els.aim.classList.remove('pressed');
-        };
-        els.aim.addEventListener('pointerdown', start);
-        els.aim.addEventListener('pointerup', stop);
-        els.aim.addEventListener('pointercancel', stop);
-        els.aim.addEventListener('pointerleave', stop);
+          this.setAiming(!this.aiming);
+        });
       }
       for (const btn of els.weapons || []) {
         btn.addEventListener('pointerdown', (e) => {
@@ -483,8 +503,9 @@
       this.lastMouseX = null;
       this.lastMouseY = null;
       // Nicht "klemmend" weiterzielen oder feuern, wenn das Menü aufgeht.
-      this.aiming = false;
+      this.setAiming(false);
       this.fire = false;
+      if (this.fireBtn) this.fireBtn.classList.remove('pressed');
     }
   }
 

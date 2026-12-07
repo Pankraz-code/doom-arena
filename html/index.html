@@ -786,6 +786,16 @@ body.playing #scene {
   border: 2px solid rgba(140, 210, 255, 0.65);
 }
 
+/* Zielen ist ein Schalter: Der aktive Zustand muss auf einen Blick sichtbar
+   sein, weil der Finger den Knopf nach dem Tippen wieder verlässt. */
+.touch-btn.aim.pressed {
+  background: radial-gradient(circle at 40% 35%, rgba(140, 235, 255, 0.9), rgba(24, 96, 150, 0.9));
+  border-color: #a9ecff;
+  color: #04202c;
+  box-shadow: 0 0 20px rgba(120, 220, 255, 0.65);
+  transform: scale(1.02);
+}
+
 .touch-btn.fire {
   width: 104px;
   height: 104px;
@@ -1280,8 +1290,8 @@ kbd {
           <ul>
             <li>Joystick links: laufen</li>
             <li>Rechts wischen: umsehen</li>
-            <li>Feuer-Button: schießen</li>
-            <li>ZIEL halten: zielen (Zoom)</li>
+            <li>FEUER drücken: Dauerfeuer, bis du loslässt</li>
+            <li>ZIEL antippen: zielen an/aus (Schalter)</li>
             <li>Buttons 1/2/3: Waffe wechseln</li>
             <li>R: nachladen</li>
             <li class="muted">Touch-UI erscheint automatisch ohne Tastatur</li>
@@ -2878,6 +2888,8 @@ kbd {
 
       this.joystickEl = null;
       this.joystickKnob = null;
+      this.aimBtn = null;
+      this.fireBtn = null;
       this.lookZoneEl = null;
       this.touchRoot = null;
 
@@ -2992,7 +3004,7 @@ kbd {
 
         // Rechtsklick = zielen (Kimme und Korn).
         if (e.button === 2) {
-          this.aiming = true;
+          this.setAiming(true);
           return;
         }
         if (e.button === 0) this.fire = true;
@@ -3000,12 +3012,12 @@ kbd {
 
       root.addEventListener('mouseup', (e) => {
         if (e.button === 0) this.fire = false;
-        if (e.button === 2) this.aiming = false;
+        if (e.button === 2) this.setAiming(false);
       });
 
       // Fenster/Zeiger verloren → nicht "für immer" zielen.
       root.addEventListener('blur', () => {
-        this.aiming = false;
+        this.setAiming(false);
         this.fire = false;
       });
 
@@ -3017,7 +3029,7 @@ kbd {
         // Zielen/Feuer nicht hängen bleiben.
         this.pointerLocked = document.pointerLockElement === this.canvas;
         if (!this.pointerLocked) {
-          this.aiming = false;
+          this.setAiming(false);
           this.fire = false;
         }
       });
@@ -3145,6 +3157,18 @@ kbd {
       if (this.pitch < -MAX_PITCH) this.pitch = -MAX_PITCH;
     }
 
+    /**
+     * Zielen (Kimme und Korn) setzen – auch für den Touch-Schalter, damit der
+     * Knopf seinen Zustand anzeigt.
+     */
+    setAiming(on) {
+      this.aiming = on === true;
+      if (this.aimBtn) {
+        this.aimBtn.classList.toggle('pressed', this.aiming);
+        this.aimBtn.setAttribute('aria-pressed', this.aiming ? 'true' : 'false');
+      }
+    }
+
     selectWeapon(index) {
       if (this.opts.onWeapon) this.opts.onWeapon(index);
     }
@@ -3159,18 +3183,30 @@ kbd {
      */
     bindTouchButtons(els) {
       if (els.fire) {
+        this.fireBtn = els.fire;
+        // Dauerfeuer: Solange der Finger auf FEUER liegt, bleibt "feuern"
+        // gesetzt – der Server begrenzt nur über die Feuerrate der Waffe.
+        // setPointerCapture hält den Finger am Knopf, auch wenn er minimal
+        // verrutscht (wichtig auf iPad/Safari, sonst bricht das Feuer ab).
         const start = (e) => {
           e.preventDefault();
+          try {
+            els.fire.setPointerCapture(e.pointerId);
+          } catch {
+            /* synthetische Events haben keinen echten Zeiger */
+          }
           this.fire = true;
+          els.fire.classList.add('pressed');
         };
         const stop = (e) => {
-          e.preventDefault();
+          if (e) e.preventDefault();
           this.fire = false;
+          els.fire.classList.remove('pressed');
         };
         els.fire.addEventListener('pointerdown', start);
         els.fire.addEventListener('pointerup', stop);
         els.fire.addEventListener('pointercancel', stop);
-        els.fire.addEventListener('pointerleave', stop);
+        els.fire.addEventListener('lostpointercapture', stop);
       }
       if (els.reload) {
         els.reload.addEventListener('pointerdown', (e) => {
@@ -3178,22 +3214,16 @@ kbd {
           this.requestReload();
         });
       }
-      // Touch: Zielknopf halten = zielen (Kimme und Korn).
+      // Touch: Zielknopf ist ein SCHALTER – einmal tippen = zielen an,
+      // nochmal tippen = aus. So bleibt eine Hand frei zum Feuern und
+      // Umsehen, während Kimme und Korn aktiv sind.
       if (els.aim) {
-        const start = (e) => {
+        this.aimBtn = els.aim;
+        els.aim.setAttribute('aria-pressed', 'false');
+        els.aim.addEventListener('pointerdown', (e) => {
           e.preventDefault();
-          this.aiming = true;
-          els.aim.classList.add('pressed');
-        };
-        const stop = (e) => {
-          if (e) e.preventDefault();
-          this.aiming = false;
-          els.aim.classList.remove('pressed');
-        };
-        els.aim.addEventListener('pointerdown', start);
-        els.aim.addEventListener('pointerup', stop);
-        els.aim.addEventListener('pointercancel', stop);
-        els.aim.addEventListener('pointerleave', stop);
+          this.setAiming(!this.aiming);
+        });
       }
       for (const btn of els.weapons || []) {
         btn.addEventListener('pointerdown', (e) => {
@@ -3297,8 +3327,9 @@ kbd {
       this.lastMouseX = null;
       this.lastMouseY = null;
       // Nicht "klemmend" weiterzielen oder feuern, wenn das Menü aufgeht.
-      this.aiming = false;
+      this.setAiming(false);
       this.fire = false;
+      if (this.fireBtn) this.fireBtn.classList.remove('pressed');
     }
   }
 

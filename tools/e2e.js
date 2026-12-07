@@ -314,33 +314,76 @@ async function join(page, name) {
     results.touchAim = await mobile.evaluate(async () => {
       const btn = document.getElementById('btnAim');
       const r = btn.getBoundingClientRect();
-      const opts = { bubbles: true, pointerId: 21, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
-      btn.dispatchEvent(new PointerEvent('pointerdown', opts));
-      await new Promise((res) => setTimeout(res, 200));
+      const opts = { bubbles: true, cancelable: true, pointerId: 21, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+      const tap = async () => {
+        btn.dispatchEvent(new PointerEvent('pointerdown', opts));
+        btn.dispatchEvent(new PointerEvent('pointerup', opts));
+        await new Promise((res) => setTimeout(res, 220));
+      };
+
+      // Erster Tipp: zielen an – und bleibt an, auch wenn der Finger weg ist.
+      await tap();
       const pressed = {
         aiming: window.DOOM_ARENA.input.aiming,
         crosshair: document.getElementById('crosshair').classList.contains('aiming'),
+        buttonState: btn.classList.contains('pressed'),
+        ariaPressed: btn.getAttribute('aria-pressed'),
       };
-      btn.dispatchEvent(new PointerEvent('pointerup', opts));
-      await new Promise((res) => setTimeout(res, 200));
-      return { pressed, released: !window.DOOM_ARENA.input.aiming };
+
+      // Nebenbei feuern und umsehen, während gezielt wird.
+      const fireBtn = document.getElementById('btnFire');
+      const fopts = { bubbles: true, cancelable: true, pointerId: 22, pointerType: 'touch' };
+      fireBtn.dispatchEvent(new PointerEvent('pointerdown', fopts));
+      await new Promise((res) => setTimeout(res, 350));
+      const beimZielen = {
+        aiming: window.DOOM_ARENA.input.aiming,
+        firing: window.DOOM_ARENA.input.fire === true,
+      };
+      fireBtn.dispatchEvent(new PointerEvent('pointerup', fopts));
+      await new Promise((res) => setTimeout(res, 120));
+
+      // Zweiter Tipp: zielen aus.
+      await tap();
+      const afterSecondTap = {
+        aiming: window.DOOM_ARENA.input.aiming,
+        crosshair: document.getElementById('crosshair').classList.contains('aiming'),
+        buttonState: btn.classList.contains('pressed'),
+        ariaPressed: btn.getAttribute('aria-pressed'),
+      };
+
+      return { pressed, beimZielen, afterSecondTap };
     });
 
     // Feuer-Button
     results.fireButton = await mobile.evaluate(async () => {
       const btn = document.getElementById('btnFire');
       const opts = { bubbles: true, cancelable: true, pointerId: 3, pointerType: 'touch' };
-      const before = window.DOOM_ARENA.game.self.mags[0];
+      const game = window.DOOM_ARENA.game;
+
+      // Solange gedrückt: es muss mehrfach schießen (Dauerfeuer).
+      let shotsSeen = 0;
+      const originalShot = game.audio.shot.bind(game.audio);
+      game.audio.shot = (...args) => {
+        shotsSeen++;
+        return originalShot(...args);
+      };
+
+      const before = game.self.mags[0];
       btn.dispatchEvent(new PointerEvent('pointerdown', opts));
       const pressed = window.DOOM_ARENA.input.fire;
-      await new Promise((r) => setTimeout(r, 650));
+      await new Promise((r) => setTimeout(r, 900));
+      const gehalten = window.DOOM_ARENA.input.fire;
       btn.dispatchEvent(new PointerEvent('pointerup', opts));
       await new Promise((r) => setTimeout(r, 200));
+      game.audio.shot = originalShot;
+
       return {
         pressed,
+        heldStillFiring: gehalten,
+        shotsSeen,
         released: !window.DOOM_ARENA.input.fire,
         ammoBefore: before,
-        ammoAfter: window.DOOM_ARENA.game.self.mags[0],
+        ammoAfter: game.self.mags[0],
       };
     });
 
@@ -483,13 +526,21 @@ async function join(page, name) {
     results.rightClickAim?.down?.crosshair !== true ||
     results.rightClickAim?.afterUp?.aiming !== false ||
     results.touchAim?.pressed?.aiming !== true ||
-    results.touchAim?.released !== true ||
+    results.touchAim?.pressed?.buttonState !== true ||
+    results.touchAim?.pressed?.ariaPressed !== 'true' ||
+    results.touchAim?.beimZielen?.aiming !== true ||
+    results.touchAim?.beimZielen?.firing !== true ||
+    results.touchAim?.afterSecondTap?.aiming !== false ||
+    results.touchAim?.afterSecondTap?.buttonState !== false ||
     results.audio?.ready !== true ||
     !results.touchUi?.touchVisible ||
     !(results.joystick?.forward > 0.5) ||
     !(results.joystick?.moved > 0.2) ||
     !(Math.abs(results.swipe?.delta) > 0.3) ||
     results.fireButton?.pressed !== true ||
+    results.fireButton?.heldStillFiring !== true ||
+    !(results.fireButton?.shotsSeen >= 3) ||
+    results.fireButton?.released !== true ||
     !(results.fireButton?.ammoAfter < results.fireButton?.ammoBefore) ||
     results.mutual?.desktopScoreboard !== results.mutual?.desktopSees - results.mutual?.bots ||
     results.mutual?.desktopSees < 2 ||
