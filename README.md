@@ -183,10 +183,10 @@ für Health-Checks und Monitoring.
 
 Die **Maus ist das primäre Zielgerät – ohne vorheriges Reinklicken**: einfach die Maus bewegen,
 schon dreht sich die Sicht (kein Pointer Lock, kein Klick ins Bild). Maus nach rechts = nach rechts
-sehen, Maus nach oben = nach oben sehen. Läuft der Zeiger an den Bildrand, dreht die Sicht weiter
-(Rand-Assistent) – so kann man sich beliebig im Kreis drehen, ohne die Maus abzusetzen. Mit den
-Pfeiltasten lässt sich zusätzlich drehen (links/rechts) und blicken (hoch/runter) – hoch und runter
-geht bis fast senkrecht.
+sehen, Maus nach oben = nach oben sehen. Die Sicht dreht sich **nur, solange du die Maus bewegst** –
+nichts dreht von selbst weiter, auch nicht am Bildrand. Für eine ganze Drehung die Maus absetzen und
+neu ansetzen (oder die Pfeiltasten nehmen). Mit den Pfeiltasten lässt sich zusätzlich drehen
+(links/rechts) und blicken (hoch/runter) – hoch und runter geht bis fast senkrecht.
 
 | Taste | Funktion |
 | --- | --- |
@@ -200,7 +200,7 @@ geht bis fast senkrecht.
 | `Rechtsklick` | **Zielen** (Zoom, weniger Streuung, halbes Tempo) |
 | `Maus bewegen` | Umsehen – ohne Klick, ohne Zeigersperre |
 | `Linksklick` | Feuern (halten = Dauerfeuer im Waffenrhythmus) |
-| Bildrand | Zeiger am Rand = Sicht dreht weiter (Rand-Assistent) |
+| Maus absetzen | Umsetzen und weiterdrehen – nichts dreht von selbst |
 
 ### Touch (Smartphone/Tablet)
 

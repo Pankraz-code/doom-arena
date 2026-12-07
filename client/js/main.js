@@ -322,7 +322,7 @@
   }
 
   // Sicherheitsnetz: Sobald das Menü sichtbar wird, darf nichts "klemmen",
-  // was beim Spielen gesetzt wurde (Zielen, Feuern, Rand-Assistent).
+  // was beim Spielen gesetzt wurde (Zielen, Feuern).
   const menuEl = document.getElementById('menu');
   const idleWatcher = setInterval(() => {
     if (!menuEl.classList.contains('hidden')) input.releasePointer();

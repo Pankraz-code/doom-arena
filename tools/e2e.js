@@ -179,19 +179,14 @@ async function join(page, name) {
       };
     });
 
-    // Rand-Assistent: Zeiger am rechten Bildrand dreht weiter (kein Absetzen).
-    results.edgeSteer = await desktop.evaluate(() => {
+    // Maus ruhig halten → die Sicht bleibt stehen (nichts dreht von selbst).
+    results.mouseIdle = await desktop.evaluate(async () => {
       const input = window.DOOM_ARENA.input;
-      const rect = input.canvas.getBoundingClientRect();
-      input.mousePos = { x: rect.right - 1, y: rect.top + rect.height / 2 };
       const yaw0 = input.yaw;
-      for (let i = 0; i < 10; i++) input.update(1 / 60);
-      const delta = input.yaw - yaw0;
-      // Maus wieder in die Mitte, sonst dreht es weiter.
-      input.mousePos = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
-      const yaw1 = input.yaw;
-      for (let i = 0; i < 10; i++) input.update(1 / 60);
-      return { atEdge: delta, inMiddle: input.yaw - yaw1 };
+      const pitch0 = input.pitch;
+      for (let i = 0; i < 60; i++) input.update(1 / 60);
+      await new Promise((r) => setTimeout(r, 150));
+      return { yawDrift: Math.abs(input.yaw - yaw0), pitchDrift: Math.abs(input.pitch - pitch0) };
     });
 
     // Rechtsklick = zielen (Zoom + engeres Fadenkreuz)
@@ -451,8 +446,8 @@ async function join(page, name) {
     !(Math.abs(results.mouseLook?.delta) > 0.1) ||
     results.mouseLook?.locked !== false ||
     !(Math.abs(results.mouseLook?.pitchDelta) > 0.05) ||
-    !(Math.abs(results.edgeSteer?.atEdge) > 0.2) ||
-    !(Math.abs(results.edgeSteer?.inMiddle) < 0.001) ||
+    !(results.mouseIdle?.yawDrift < 0.001) ||
+    !(results.mouseIdle?.pitchDrift < 0.001) ||
     results.rightClickAim?.down?.aiming !== true ||
     results.rightClickAim?.down?.stateAim !== true ||
     results.rightClickAim?.down?.crosshair !== true ||

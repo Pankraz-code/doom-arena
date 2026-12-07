@@ -12,6 +12,7 @@
  *   1 / 2 / 3       Waffe          Buttons 1/2/3       Waffe
  *   R               nachladen      Nachlade-Button     nachladen
  *   Maus            umsehen + feuern, ohne vorher irgendwo hineinzuklicken
+ *                   (nur die Bewegung zählt – nichts dreht von selbst weiter)
  *   Shift           sprinten
  *
  * Die Touch-Steuerung wird automatisch aktiviert, wenn kein Keyboard bzw. kein
@@ -25,12 +26,10 @@
   // Maus: freies Umsehen ohne Pointer Lock. Es zählt nur die Bewegung des
   // Zeigers (Delta), der Zeiger selbst bleibt normal – niemand muss in das
   // Spielfeld klicken, um die Maus zu benutzen.
-  const MOUSE_SENS = 0.0024; // Radiant pro Pixel waagerecht
+  // Etwas flotter als früher, damit eine Mausbewegung quer über den
+  // Bildschirm ungefähr eine halbe Drehung schafft.
+  const MOUSE_SENS = 0.0032; // Radiant pro Pixel waagerecht
   const MOUSE_SENS_Y = 0.75; // Neigung etwas träger als Drehen
-  // Rand-Assistent: Läuft die Maus an den Bildrand, dreht die Sicht weiter,
-  // damit man sich beliebig drehen kann, ohne die Maus abzusetzen.
-  const EDGE_MARGIN = 18; // Pixel-Rand, ab dem mitgedreht wird
-  const EDGE_TURN = 2.1; // Radiant/Sekunde direkt am Rand
 
   // Blickneigung: bis fast senkrecht nach oben/unten (nur Optik).
   const MAX_PITCH = 1.15;
@@ -56,8 +55,7 @@
       this.touchMode = false;
       this.pointerLocked = false;
       this.mouseLookEnabled = false;
-      // Letzte Zeigerposition (für Rand-Assistent und Delta-Berechnung).
-      this.mousePos = null;
+      // Letzte Zeigerposition (nur für die Delta-Berechnung nötig).
       this.lastMouseX = null;
       this.lastMouseY = null;
 
@@ -208,7 +206,6 @@
       });
 
       root.addEventListener('mousemove', (e) => {
-        this.mousePos = { x: e.clientX, y: e.clientY };
         if (this.touchMode) return;
 
         let dx = e.movementX || 0;
@@ -222,11 +219,6 @@
         this.lastMouseY = e.clientY;
         if (dx === 0 && dy === 0) return;
         this.lookBy(dx, dy);
-      });
-
-      // Zeiger hat das Fenster verlassen → Rand-Assistent aus.
-      root.addEventListener('mouseout', (e) => {
-        if (!e.relatedTarget) this.mousePos = null;
       });
 
       // Erstes echtes Touch-Event → Touch-UI zeigen (z. B. Convertible-Notebook)
@@ -407,31 +399,8 @@
       this.clampPitch();
     }
 
-    /**
-     * Rand-Assistent: Steht der Zeiger am Bildrand, dreht die Sicht weiter.
-     * So kann man sich ohne Pointer Lock beliebig oft im Kreis drehen, ohne
-     * die Maus abzusetzen oder neu anzusetzen.
-     */
-    edgeSteering(dt) {
-      if (this.touchMode || !this.mousePos) return;
-      const rect = this.canvas.getBoundingClientRect();
-      const axis = (pos, min, max) => {
-        if (pos <= min + EDGE_MARGIN) return -Math.min(1, (min + EDGE_MARGIN - pos) / EDGE_MARGIN);
-        if (pos >= max - EDGE_MARGIN) return Math.min(1, (pos - (max - EDGE_MARGIN)) / EDGE_MARGIN);
-        return 0;
-      };
-      const hx = axis(this.mousePos.x, rect.left, rect.right);
-      const hy = axis(this.mousePos.y, rect.top, rect.bottom);
-      if (hx === 0 && hy === 0) return;
-      this.yaw += hx * EDGE_TURN * dt;
-      this.pitch -= hy * EDGE_TURN * 0.55 * dt;
-      this.clampPitch();
-    }
-
     /** Aktuelle Blickrichtung für Pfeiltasten fortschreiben. */
     update(dt) {
-      this.edgeSteering(dt);
-
       let turn = 0;
       if (this.keys.has('ArrowLeft')) turn -= 1;
       if (this.keys.has('ArrowRight')) turn += 1;
@@ -481,8 +450,8 @@
     releasePointer() {
       if (document.exitPointerLock) document.exitPointerLock();
       this.pointerLocked = false;
-      // Rand-Assistent anhalten, sonst dreht die Sicht im Menü weiter.
-      this.mousePos = null;
+      this.lastMouseX = null;
+      this.lastMouseY = null;
       // Nicht "klemmend" weiterzielen oder feuern, wenn das Menü aufgeht.
       this.aiming = false;
       this.fire = false;
