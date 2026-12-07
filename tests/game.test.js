@@ -672,3 +672,19 @@ test('Nach dem Wiedereinstieg 15 Sekunden Spawn-Schutz', () => {
   h.ticks(1);
   assert.ok(victim.hp < CONFIG.PLAYER.maxHealth, 'danach nimmt der Spieler Schaden');
 });
+
+test('Der eigene Snapshot meldet den Spawn-Schutz (HUD-Chip)', () => {
+  const h = createHarness();
+  const p = h.game.addPlayer('Neu');
+  h.game.killPlayer(p, null, 0, h.clock.now);
+  h.advance(CONFIG.RESPAWN_DELAY_MS + 100);
+  assert.strictEqual(h.game.handleRespawn(p), true);
+
+  const snap = h.game.buildSnapshot(p.id);
+  assert.strictEqual(snap.you.protected, true, 'Schutz aktiv direkt nach dem Einsteigen');
+  assert.ok(snap.you.protectedIn > CONFIG.SPAWN_PROTECTION_MS - 1000);
+
+  h.advance(CONFIG.SPAWN_PROTECTION_MS + 100);
+  const later = h.game.buildSnapshot(p.id);
+  assert.strictEqual(later.you.protected, false, 'nach 15 s ist der Schutz vorbei');
+});

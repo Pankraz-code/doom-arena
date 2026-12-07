@@ -724,6 +724,8 @@ class Game {
         reloadIn: Math.max(0, Math.round(self.reloadUntil - now)),
         reloadWeapon: self.reloadWeapon,
         respawnIn: self.alive ? 0 : Math.max(0, Math.round(self.respawnAt - now)),
+        protected: now < self.spawnProtectedUntil,
+        protectedIn: Math.max(0, Math.round(self.spawnProtectedUntil - now)),
         score: self.score,
         kills: self.kills,
         deaths: self.deaths,
