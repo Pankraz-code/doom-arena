@@ -174,7 +174,7 @@
             'Verbindung verloren',
             this.central
               ? 'Der zentrale Server ist gerade nicht erreichbar. Kostenloses Hosting schlaeft nach ein paar Minuten ohne Spieler ein und braucht beim naechsten Aufruf etwa 30 Sekunden. Bitte gleich noch einmal versuchen.'
-              : 'Der Server ist nicht erreichbar. Laeuft er noch? Wenn diese Seite auf einer anderen Website liegt (GitHub Pages, Netlify ...), trage im Menue unter Server-Adresse die Adresse des Spielservers ein, z. B. wss://mein-server.onrender.com.'
+              : 'Der Spielserver ist nicht erreichbar. Bitte in ein paar Sekunden erneut versuchen.'
           );
         }
         return;

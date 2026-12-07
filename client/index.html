@@ -114,16 +114,7 @@
         <input id="playerName" type="text" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Dein Name">
       </div>
 
-      <div class="menu-row">
-        <label for="serverAddr">Server-Adresse <span class="label-hint">optional</span></label>
-        <input id="serverAddr" type="text" autocomplete="off" spellcheck="false" placeholder="leer = gleiche Adresse wie diese Seite">
-        <p class="field-hint">
-          Nur nötig, wenn diese Seite woanders gehostet wird als der Spielserver – z. B. auf GitHub Pages
-          mit einem Node-Server unter <code>wss://mein-server.onrender.com</code>.
-        </p>
-      </div>
-
-      <button id="joinBtn" class="primary-btn">SERVER BEITRETEN</button>
+      <button id="joinBtn" class="primary-btn">SPIELEN</button>
       <div id="menuStatus" class="menu-status"></div>
 
       <div class="controls-grid">
@@ -131,11 +122,11 @@
           <h3>Desktop</h3>
           <ul>
             <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> laufen</li>
-            <li><kbd>←</kbd><kbd>→</kbd> umsehen</li>
-            <li><kbd>Enter</kbd> schießen</li>
+            <li><b>Maus</b> umsehen (Klick ins Bild)</li>
+            <li><kbd>←</kbd><kbd>→</kbd> drehen · <kbd>↑</kbd><kbd>↓</kbd> blicken</li>
+            <li><kbd>Enter</kbd> oder Klick schießen</li>
             <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Waffe wechseln</li>
             <li><kbd>R</kbd> nachladen · <kbd>Shift</kbd> sprinten</li>
-            <li>Maus (Klick) zusätzlich umsehen</li>
           </ul>
         </div>
         <div>
@@ -152,7 +143,7 @@
       </div>
 
       <div class="menu-footer">
-        <span>Server-Start: <code>npm install</code> · <code>npm start</code></span>
+        <span>Ein Server für alle · einfach Namen wählen und los</span>
         <button id="btnTouchToggleMenu" class="ghost-btn small-text">Touch-UI umschalten</button>
       </div>
     </div>

@@ -15,10 +15,11 @@ Die Seite enthält nur den Client. Für Multiplayer muss irgendwo der
 Node.js-Server aus diesem Repository laufen (`npm start`). Danach seine
 Adresse im Spiel eintragen:
 
-1. Seite öffnen, im Feld **Server-Adresse** z. B. `wss://mein-server.onrender.com` eingeben
-   (`https://…` wird automatisch zu `wss://…`, `host:port` ergänzt sich selbst).
-   Alternativ die Adresse direkt in die URL schreiben: `?server=wss://mein-server.onrender.com`.
-2. Namen eintragen, **SERVER BEITRETEN**.
+1. Seite öffnen und Namen eintragen – ohne eigenen Server verbindet sie sich automatisch
+   mit dem in `shared/config.js` eingetragenen Server (**SPIELEN**).
+2. Für einen eigenen Server die Adresse an die URL hängen:
+   `?server=wss://mein-server.onrender.com` (`https://…` wird automatisch zu `wss://…`,
+   `host:port` ergänzt sich selbst).
 
 **HTTPS-Regel:** Wird diese Seite über HTTPS ausgeliefert (GitHub Pages, Netlify …),
 muss der Spielserver ebenfalls TLS sprechen – also `wss://` statt `ws://`.

@@ -823,27 +823,6 @@ body {
   box-shadow: 0 0 0 3px rgba(255, 138, 61, 0.16);
 }
 
-.label-hint {
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  color: var(--muted);
-  text-transform: none;
-}
-
-.field-hint {
-  margin: 2px 0 0;
-  font-size: 11px;
-  line-height: 1.45;
-  color: var(--muted);
-}
-
-.field-hint code {
-  font-family: var(--mono);
-  background: rgba(255, 255, 255, 0.07);
-  padding: 0 4px;
-  border-radius: 3px;
-}
-
 .primary-btn {
   width: 100%;
   margin-top: 6px;
@@ -1219,16 +1198,7 @@ kbd {
         <input id="playerName" type="text" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Dein Name">
       </div>
 
-      <div class="menu-row">
-        <label for="serverAddr">Server-Adresse <span class="label-hint">optional</span></label>
-        <input id="serverAddr" type="text" autocomplete="off" spellcheck="false" placeholder="leer = gleiche Adresse wie diese Seite">
-        <p class="field-hint">
-          Nur nötig, wenn diese Seite woanders gehostet wird als der Spielserver – z. B. auf GitHub Pages
-          mit einem Node-Server unter <code>wss://mein-server.onrender.com</code>.
-        </p>
-      </div>
-
-      <button id="joinBtn" class="primary-btn">SERVER BEITRETEN</button>
+      <button id="joinBtn" class="primary-btn">SPIELEN</button>
       <div id="menuStatus" class="menu-status"></div>
 
       <div class="controls-grid">
@@ -1236,11 +1206,11 @@ kbd {
           <h3>Desktop</h3>
           <ul>
             <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> laufen</li>
-            <li><kbd>←</kbd><kbd>→</kbd> umsehen</li>
-            <li><kbd>Enter</kbd> schießen</li>
+            <li><b>Maus</b> umsehen (Klick ins Bild)</li>
+            <li><kbd>←</kbd><kbd>→</kbd> drehen · <kbd>↑</kbd><kbd>↓</kbd> blicken</li>
+            <li><kbd>Enter</kbd> oder Klick schießen</li>
             <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Waffe wechseln</li>
             <li><kbd>R</kbd> nachladen · <kbd>Shift</kbd> sprinten</li>
-            <li>Maus (Klick) zusätzlich umsehen</li>
           </ul>
         </div>
         <div>
@@ -1257,7 +1227,7 @@ kbd {
       </div>
 
       <div class="menu-footer">
-        <span>Server-Start: <code>npm install</code> · <code>npm start</code></span>
+        <span>Ein Server für alle · einfach Namen wählen und los</span>
         <button id="btnTouchToggleMenu" class="ghost-btn small-text">Touch-UI umschalten</button>
       </div>
     </div>
@@ -5052,7 +5022,7 @@ kbd {
             'Verbindung verloren',
             this.central
               ? 'Der zentrale Server ist gerade nicht erreichbar. Kostenloses Hosting schlaeft nach ein paar Minuten ohne Spieler ein und braucht beim naechsten Aufruf etwa 30 Sekunden. Bitte gleich noch einmal versuchen.'
-              : 'Der Server ist nicht erreichbar. Laeuft er noch? Wenn diese Seite auf einer anderen Website liegt (GitHub Pages, Netlify ...), trage im Menue unter Server-Adresse die Adresse des Spielservers ein, z. B. wss://mein-server.onrender.com.'
+              : 'Der Spielserver ist nicht erreichbar. Bitte in ein paar Sekunden erneut versuchen.'
           );
         }
         return;
@@ -5784,7 +5754,6 @@ kbd {
 
   const canvas = document.getElementById('scene');
   const nameInput = document.getElementById('playerName');
-  const serverInput = document.getElementById('serverAddr');
   const joinBtn = document.getElementById('joinBtn');
 
   // ---------------------------------------------------------------------------
@@ -5833,23 +5802,20 @@ kbd {
     return /^(localhost|127.0.0.1|::1|[::1])$/i.test(window.location.hostname);
   }
 
-  /** Startet eine Verbindung mit dem eingegebenen Namen und Server. */
+  /** Startet eine Verbindung mit dem eingegebenen Namen. */
   let pendingName = '';
 
   function connect() {
     const name = (nameInput.value || '').trim().slice(0, CONFIG.PLAYER.maxNameLength);
     pendingName = name || 'Spieler';
 
-    // Reihenfolge: eigenes Feld > ?server=… > zentraler Server (config.js)
-    // > derselbe Host, von dem die Seite geladen wurde.
-    const typed = (serverInput.value || '').trim();
+    // Server wird automatisch bestimmt: ?server=… (Sonderfall) > zentraler
+    // Server aus config.js > derselbe Host, von dem die Seite geladen wurde.
     const query = new URLSearchParams(window.location.search).get('server');
-    const url = Net.resolveUrl(typed || query || (isLocalPage() ? '' : Net.centralUrl()) || '');
+    const url = Net.resolveUrl(query || (isLocalPage() ? '' : Net.centralUrl()) || '');
 
     try {
       localStorage.setItem('doom-arena-name', pendingName);
-      if (typed) localStorage.setItem('doom-arena-server', typed);
-      else localStorage.removeItem('doom-arena-server');
     } catch {
       /* localStorage kann blockiert sein – kein Problem */
     }
@@ -5966,23 +5932,11 @@ kbd {
     if (saved) nameInput.value = saved;
     else nameInput.value = `Spieler${Math.floor(Math.random() * 900 + 100)}`;
 
-    // Server aus ?server=… oder vom letzten Besuch vorbelegen – wichtig, wenn
-    // diese Seite woanders liegt als der Spielserver (z. B. GitHub Pages).
-    const queryServer = new URLSearchParams(window.location.search).get('server');
-    const savedServer = localStorage.getItem('doom-arena-server');
-    if (queryServer) serverInput.value = queryServer;
-    else if (savedServer) serverInput.value = savedServer;
+    // Der Server wird automatisch gewählt (siehe connect), niemand muss eine
+    // Adresse eintippen.
   } catch {
     nameInput.value = 'Spieler';
   }
-
-  // Eingabetaste im Server-Feld startet ebenfalls den Beitritt
-  serverInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      connect();
-    }
-  });
 
   // Touch-Geräte: Touch-UI sofort zeigen und Renderauflösung reduzieren
   hud.setTouchVisible(input.touchMode);
@@ -6016,7 +5970,6 @@ kbd {
   // öffentliche Server), verbindet sich der Browser beim Laden von selbst.
   const centralUrl = isLocalPage() ? '' : Net.centralUrl();
   if (centralUrl) {
-    serverInput.placeholder = `automatisch: ${centralUrl}`;
     if (CONFIG.AUTO_JOIN !== false && window.location.protocol !== 'file:') {
       hud.setMenuStatus('Verbinde mit dem zentralen Server …');
       setTimeout(() => {

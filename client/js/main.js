@@ -13,7 +13,6 @@
 
   const canvas = document.getElementById('scene');
   const nameInput = document.getElementById('playerName');
-  const serverInput = document.getElementById('serverAddr');
   const joinBtn = document.getElementById('joinBtn');
 
   // ---------------------------------------------------------------------------
@@ -62,23 +61,20 @@
     return /^(localhost|127.0.0.1|::1|[::1])$/i.test(window.location.hostname);
   }
 
-  /** Startet eine Verbindung mit dem eingegebenen Namen und Server. */
+  /** Startet eine Verbindung mit dem eingegebenen Namen. */
   let pendingName = '';
 
   function connect() {
     const name = (nameInput.value || '').trim().slice(0, CONFIG.PLAYER.maxNameLength);
     pendingName = name || 'Spieler';
 
-    // Reihenfolge: eigenes Feld > ?server=… > zentraler Server (config.js)
-    // > derselbe Host, von dem die Seite geladen wurde.
-    const typed = (serverInput.value || '').trim();
+    // Server wird automatisch bestimmt: ?server=… (Sonderfall) > zentraler
+    // Server aus config.js > derselbe Host, von dem die Seite geladen wurde.
     const query = new URLSearchParams(window.location.search).get('server');
-    const url = Net.resolveUrl(typed || query || (isLocalPage() ? '' : Net.centralUrl()) || '');
+    const url = Net.resolveUrl(query || (isLocalPage() ? '' : Net.centralUrl()) || '');
 
     try {
       localStorage.setItem('doom-arena-name', pendingName);
-      if (typed) localStorage.setItem('doom-arena-server', typed);
-      else localStorage.removeItem('doom-arena-server');
     } catch {
       /* localStorage kann blockiert sein – kein Problem */
     }
@@ -195,23 +191,11 @@
     if (saved) nameInput.value = saved;
     else nameInput.value = `Spieler${Math.floor(Math.random() * 900 + 100)}`;
 
-    // Server aus ?server=… oder vom letzten Besuch vorbelegen – wichtig, wenn
-    // diese Seite woanders liegt als der Spielserver (z. B. GitHub Pages).
-    const queryServer = new URLSearchParams(window.location.search).get('server');
-    const savedServer = localStorage.getItem('doom-arena-server');
-    if (queryServer) serverInput.value = queryServer;
-    else if (savedServer) serverInput.value = savedServer;
+    // Der Server wird automatisch gewählt (siehe connect), niemand muss eine
+    // Adresse eintippen.
   } catch {
     nameInput.value = 'Spieler';
   }
-
-  // Eingabetaste im Server-Feld startet ebenfalls den Beitritt
-  serverInput.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      connect();
-    }
-  });
 
   // Touch-Geräte: Touch-UI sofort zeigen und Renderauflösung reduzieren
   hud.setTouchVisible(input.touchMode);
@@ -245,7 +229,6 @@
   // öffentliche Server), verbindet sich der Browser beim Laden von selbst.
   const centralUrl = isLocalPage() ? '' : Net.centralUrl();
   if (centralUrl) {
-    serverInput.placeholder = `automatisch: ${centralUrl}`;
     if (CONFIG.AUTO_JOIN !== false && window.location.protocol !== 'file:') {
       hud.setMenuStatus('Verbinde mit dem zentralen Server …');
       setTimeout(() => {

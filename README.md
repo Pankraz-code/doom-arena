@@ -108,7 +108,8 @@ HOST=0.0.0.0 npm start       # alle Netzwerkschnittstellen (Standard)
 > **Wichtig:** Die Seite muss über den Server geöffnet werden. `client/index.html` direkt per
 > Doppelklick zu öffnen funktioniert nicht, weil dann kein WebSocket-Server erreichbar ist.
 > Wer den Client auf einer anderen Website hosten will, nutzt die fertige Datei in
-> [`html/`](#auf-einer-anderen-website-hosten-html) und trägt dort die Server-Adresse ein.
+> [`html/`](#auf-einer-anderen-website-hosten-html) – sie verbindet sich automatisch mit dem
+> eingetragenen Server.
 
 **Im Internet spielen:** Server starten und den Port (Standard 3000) im Router weiterleiten bzw. den
 Server hinter einen Reverse-Proxy mit WebSocket-Unterstützung stellen. Für HTTPS-Seiten muss der
@@ -128,8 +129,9 @@ DEFAULT_SERVER: 'wss://doom-arena.onrender.com/ws', // eingetragen: ein Server f
 AUTO_JOIN: true,                                    // beim Laden sofort beitreten
 ```
 
-Danach gilt für alle Besucher der Website: Seite öffnen → Name eintragen → spielen.
-Niemand muss einen Server starten; das Feld „Server-Adresse" ist nur noch für Sonderfälle da.
+Danach gilt für alle Besucher der Website: Seite öffnen → Namen wählen → **SPIELEN**.
+Ein Server-Feld gibt es nicht mehr – die Adresse kommt aus der Konfiguration, für Sonderfälle
+lässt sie sich weiterhin per URL-Parameter `?server=wss://…` überschreiben.
 
 **Server in 3 Minuten deployen (Render.com, kostenlos):**
 
@@ -347,11 +349,12 @@ npm run build:standalone      # erzeugt html/index.html neu aus dem Quellcode
 (`npm start` auf einem Rechner mit öffentlicher Adresse oder bei einem Node-Hosting-Dienst).
 Seine Adresse trägt man im Spiel ein:
 
-1. Seite öffnen und im Feld **Server-Adresse** eintragen, z. B. `wss://mein-server.onrender.com`
-   – oder direkt in der URL: `…/index.html?server=wss://mein-server.onrender.com`.
-   Die Angabe wird im Browser gespeichert; `host:port` und `https://…` werden automatisch
-   in die richtige WebSocket-Adresse umgewandelt.
-2. Namen eintragen → **SERVER BEITRETEN**.
+1. Seite öffnen – sie verbindet sich automatisch mit dem in `shared/config.js` eingetragenen
+   Server (`DEFAULT_SERVER`).
+2. Namen eintragen → **SPIELEN**.
+3. Nur für einen eigenen Server: Adresse als URL-Parameter anhängen, z. B.
+   `…/index.html?server=wss://mein-server.onrender.com`. `host:port` und `https://…` werden
+   automatisch in die richtige WebSocket-Adresse umgewandelt.
 
 **HTTPS-Regel:** Wird die Seite über HTTPS ausgeliefert, muss der Spielserver ebenfalls TLS
 sprechen (`wss://`). Ein `ws://`-Server wird von Browsern als Mixed Content blockiert.
