@@ -117,7 +117,9 @@ class Game {
       pitch: 0,
 
       // Kampfzustand
-      hp: PLAYER_CFG.maxHealth,
+      // Bots haben weniger Leben als Menschen (CONFIG.BOT_HEALTH).
+      maxHp: isBot ? CONFIG.BOT_HEALTH : PLAYER_CFG.maxHealth,
+      hp: isBot ? CONFIG.BOT_HEALTH : PLAYER_CFG.maxHealth,
       alive: true,
       respawnAt: 0,
       spawnProtectedUntil: 0,
@@ -517,7 +519,7 @@ class Game {
     player.vx = 0;
     player.vz = 0;
     player.yaw = this.angleTowardsCenter(spawn);
-    player.hp = PLAYER_CFG.maxHealth;
+    player.hp = player.maxHp || PLAYER_CFG.maxHealth;
     player.alive = true;
     player.respawnAt = 0;
     player.spawnProtectedUntil = now + CONFIG.SPAWN_PROTECTION_MS;
@@ -616,9 +618,10 @@ class Game {
         if (!player.alive) continue;
         if (Math.hypot(player.x - item.x, player.z - item.z) > cfg.PICKUP_RADIUS) continue;
 
+        const maxHp = player.maxHp || PLAYER_CFG.maxHealth;
         if (item.kind === 'medkit') {
-          if (player.hp >= PLAYER_CFG.maxHealth) continue; // schon voll geheilt
-          const heal = Math.min(cfg.MEDKIT_HEAL, PLAYER_CFG.maxHealth - player.hp);
+          if (player.hp >= maxHp) continue; // schon voll geheilt
+          const heal = Math.min(cfg.MEDKIT_HEAL, maxHp - player.hp);
           player.hp += heal;
           this.send(player.id, {
             t: 'pickup',
@@ -667,6 +670,7 @@ class Game {
         yaw: Math.round(p.yaw * 1000) / 1000,
         pitch: Math.round(p.pitch * 1000) / 1000,
         hp: Math.round(p.hp),
+        maxHp: Math.round(p.maxHp || PLAYER_CFG.maxHealth),
         score: p.score,
         kills: p.kills,
         deaths: p.deaths,

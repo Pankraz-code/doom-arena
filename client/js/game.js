@@ -257,7 +257,7 @@
         seen.add(p.id);
         let entry = this.players.get(p.id);
         if (!entry) {
-          entry = { id: p.id, name: p.name, color: p.color, buffer: [] };
+          entry = { id: p.id, name: p.name, color: p.color, buffer: [], bot: false, maxHp: 200 };
           this.players.set(p.id, entry);
         }
         entry.name = p.name;
@@ -270,6 +270,8 @@
         entry.deaths = p.deaths;
         entry.rtt = p.rtt;
         entry.respawnIn = p.respawnIn;
+        entry.bot = p.bot === true;
+        entry.maxHp = p.maxHp || CONFIG.PLAYER.maxHealth;
 
         if (p.id === this.selfId) continue; // eigener Spieler: Prediction
 
@@ -578,6 +580,8 @@
           name: entry.name,
           color: entry.color,
           hp: entry.hp,
+          maxHp: entry.maxHp,
+          bot: entry.bot,
           alive: entry.alive,
           weapon: entry.weapon | 0,
           moving,

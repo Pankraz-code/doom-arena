@@ -747,27 +747,58 @@
         const screenX = (centerCol * scale) / dpr;
         const screenY = (topBuf * scale) / dpr;
 
+        // Bots werden markiert, sobald man nah genug heran ist.
+        const isBot = p.bot === true;
+        const nearBot = isBot && tz <= (CONFIG.BOT_MARK_RANGE || 9);
+
         const label = p.name || 'Gegner';
+        const nameFont = ctx.font;
+        const badgeFont = `700 ${Math.round(10 * dpr)}px system-ui, sans-serif`;
+        ctx.font = badgeFont;
+        const badgeText = 'BOT';
+        const badgeW = nearBot ? ctx.measureText(badgeText).width + 8 * dpr : 0;
+        ctx.font = nameFont;
+
         const textW = ctx.measureText(label).width;
         const padX = 7 * dpr;
-        const boxW = textW + padX * 2;
+        const boxW = textW + padX * 2 + badgeW;
         const boxH = fontSize + 6 * dpr;
         const boxX = screenX - boxW / 2;
         const boxY = screenY - boxH - 9 * dpr;
         const radius = Math.min(6 * dpr, boxH / 2);
 
-        // Hintergrund mit abgerundeten Ecken
-        ctx.fillStyle = 'rgba(6,9,13,0.78)';
+        // Hintergrund mit abgerundeten Ecken (bei nahen Bots orange markiert)
+        ctx.fillStyle = nearBot ? 'rgba(38,20,6,0.88)' : 'rgba(6,9,13,0.78)';
         ctx.beginPath();
         if (ctx.roundRect) ctx.roundRect(boxX, boxY, boxW, boxH, radius);
         else ctx.rect(boxX, boxY, boxW, boxH);
         ctx.fill();
-        ctx.strokeStyle = 'rgba(255,255,255,0.14)';
-        ctx.lineWidth = dpr;
+        ctx.strokeStyle = nearBot ? 'rgba(255,154,77,0.95)' : 'rgba(255,255,255,0.14)';
+        ctx.lineWidth = nearBot ? dpr * 1.6 : dpr;
         ctx.stroke();
 
-        // Lebensbalken
-        const hpRatio = Math.max(0, Math.min(1, (p.hp || 0) / 100));
+        // "BOT"-Badge und Pfeil über dem Kopf
+        if (nearBot) {
+          const pulse = 0.65 + 0.35 * Math.sin((view.time || 0) * 6);
+          ctx.fillStyle = `rgba(255,154,77,${0.95 * pulse})`;
+          ctx.beginPath();
+          ctx.moveTo(screenX - 6 * dpr, boxY - 9 * dpr);
+          ctx.lineTo(screenX + 6 * dpr, boxY - 9 * dpr);
+          ctx.lineTo(screenX, boxY - 2 * dpr);
+          ctx.closePath();
+          ctx.fill();
+
+          ctx.font = badgeFont;
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#ffb066';
+          ctx.fillText(badgeText, boxX + padX, boxY + boxH / 2 + dpr * 0.5);
+          ctx.textAlign = 'center';
+          ctx.font = nameFont;
+        }
+
+        // Lebensbalken (Bots haben nur 50 HP, deshalb eigener Maximalwert)
+        const maxHp = p.maxHp || 200;
+        const hpRatio = Math.max(0, Math.min(1, (p.hp || 0) / maxHp));
         const barH = Math.max(2, Math.round(3 * dpr));
         ctx.fillStyle = 'rgba(255,255,255,0.16)';
         ctx.fillRect(boxX, boxY + boxH, boxW, barH);
@@ -775,17 +806,13 @@
         ctx.fillRect(boxX, boxY + boxH, boxW * hpRatio, barH);
 
         ctx.fillStyle = p.color || '#ffffff';
-        ctx.fillText(label, screenX, boxY + boxH / 2 + dpr * 0.5);
+        ctx.fillText(label, screenX + badgeW / 2, boxY + boxH / 2 + dpr * 0.5);
       }
       ctx.globalAlpha = 1;
     }
 
     // ---------------------------------------------------------------- Waffe --
 
-    /**
-     * Waffe in der Hand (First-Person-Viewmodel). Wird direkt mit Canvas-2D
-     * gezeichnet – mit Verlauf, Griffen und Verschlussbewegung.
-     */
     /**
      * Leuchtspuren (Tracer) fremder Schüsse: helle Linie von der Waffe des
      * Schützen bis zum Einschlag, additiv gemischt und mit Z-Buffer-Test,

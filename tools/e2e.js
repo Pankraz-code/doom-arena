@@ -310,6 +310,13 @@ async function join(page, name) {
       bots: await desktop.evaluate(
         () => (window.DOOM_ARENA.game.lastSnapshot?.players || []).filter((p) => p.bot).length
       ),
+      botFlags: await desktop.evaluate(
+        () => [...window.DOOM_ARENA.game.players.values()].filter((p) => p.bot === true).length
+      ),
+      botMaxHp: await desktop.evaluate(() => {
+        const bot = [...window.DOOM_ARENA.game.players.values()].find((p) => p.bot === true);
+        return bot ? bot.maxHp : -1;
+      }),
       desktopScoreboard: await desktop.evaluate(() => document.querySelectorAll('#scoreList li').length),
     };
 
@@ -413,6 +420,8 @@ async function join(page, name) {
     results.mutual?.desktopSees < 2 ||
     results.mutual?.mobileSees < 2 ||
     !(results.mutual?.bots >= 1) ||
+    !(results.mutual?.botFlags >= 1) ||
+    results.mutual?.botMaxHp !== 50 ||
     results.sawRemoteShots !== true ||
     results.deathMenu?.menuVisible !== true ||
     results.deathMenu?.running !== false ||

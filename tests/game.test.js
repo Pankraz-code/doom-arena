@@ -584,3 +584,40 @@ test('200 Leben und Ziel-Konstanten sind gesetzt', () => {
   assert.ok(CONFIG.AIM.FOV_FACTOR > 0 && CONFIG.AIM.FOV_FACTOR < 1, 'Sichtfeld wird enger');
   assert.ok(CONFIG.PLAYER.aimSpeedFactor > 0 && CONFIG.PLAYER.aimSpeedFactor < 1, 'Zielen bremst');
 });
+
+test('Bots haben 50 Leben, Menschen 200 – im Snapshot mit maxHp', () => {
+  const h = createHarness();
+  const human = h.game.addPlayer('Mensch');
+  h.game.startBots(1);
+  const bot = [...h.game.players.values()].find((p) => p.isBot);
+
+  assert.strictEqual(human.hp, CONFIG.PLAYER.maxHealth);
+  assert.strictEqual(bot.hp, CONFIG.BOT_HEALTH);
+  assert.strictEqual(bot.maxHp, CONFIG.BOT_HEALTH);
+  assert.ok(CONFIG.BOT_HEALTH < CONFIG.PLAYER.maxHealth);
+
+  const snap = h.game.buildSnapshot(human.id);
+  const botSnap = snap.players.find((p) => p.id === bot.id);
+  assert.strictEqual(botSnap.maxHp, CONFIG.BOT_HEALTH);
+  assert.strictEqual(botSnap.bot, true);
+  assert.strictEqual(snap.players.find((p) => p.id === human.id).maxHp, CONFIG.PLAYER.maxHealth);
+});
+
+test('Bots respawnen mit 50 Leben, Medkits heilen nicht darüber hinaus', () => {
+  const h = createHarness();
+  h.game.startBots(1);
+  const bot = [...h.game.players.values()][0];
+
+  h.game.killPlayer(bot, null, 0, h.clock.now);
+  h.advance(CONFIG.RESPAWN_DELAY_MS + 100);
+  h.ticks(1);
+  assert.strictEqual(bot.alive, true);
+  assert.strictEqual(bot.hp, CONFIG.BOT_HEALTH, 'Bot startet wieder mit 50 HP');
+
+  bot.hp = 30;
+  h.game.loot.length = 0;
+  placePlayer(bot, 23.5, 2.5, 0);
+  h.game.spawnLoot(bot.x, bot.z, 'medkit');
+  h.ticks(1);
+  assert.strictEqual(bot.hp, CONFIG.BOT_HEALTH, 'Medkit heilt höchstens bis zum Bot-Maximum');
+});

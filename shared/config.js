@@ -72,6 +72,8 @@
 
     // --- Bots (Server-KI) ---------------------------------------------------
     BOTS: 4, // Anzahl Bots, die der Server selbst ins Spiel setzt (0 = aus)
+    BOT_HEALTH: 50, // Bots sind deutlich zäher als ein einzelner Pistolenschuss-Fight, aber schwach
+    BOT_MARK_RANGE: 9, // ab dieser Entfernung werden Bots im Bild markiert (BOT-Badge)
     BOT_NAMES: [
       'Ravager', 'Nova', 'Bishop', 'Havoc', 'Ripley', 'Vex', 'Slayer', 'Kilo',
     ],
