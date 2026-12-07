@@ -183,10 +183,12 @@ für Health-Checks und Monitoring.
 
 Die **Maus ist das primäre Zielgerät – ohne vorheriges Reinklicken**: einfach die Maus bewegen,
 schon dreht sich die Sicht (kein Pointer Lock, kein Klick ins Bild). Maus nach rechts = nach rechts
-sehen, Maus nach oben = nach oben sehen. Die Sicht dreht sich **nur, solange du die Maus bewegst** –
-nichts dreht von selbst weiter, auch nicht am Bildrand. Für eine ganze Drehung die Maus absetzen und
-neu ansetzen (oder die Pfeiltasten nehmen). Mit den Pfeiltasten lässt sich zusätzlich drehen
-(links/rechts) und blicken (hoch/runter) – hoch und runter geht bis fast senkrecht.
+sehen, Maus nach oben = nach oben sehen. Der Klick auf **SPIELEN** übernimmt die Maus gleich mit
+(Pointer Lock) – man muss also nie zusätzlich ins Spielfeld klicken. Vorteil: die Sicht lässt sich
+**unbegrenzt** drehen, auch über die Bildränder hinaus, und nichts läuft nach, wenn man die Maus
+ruhen lässt. Mit `Esc` gibst du die Maus jederzeit frei; dann dreht sie weiterhin über ihre
+Bewegung, nur eben bis zum Bildrand. Mit den Pfeiltasten lässt sich zusätzlich drehen (links/rechts)
+und blicken (hoch/runter) – hoch und runter geht bis fast senkrecht.
 
 | Taste | Funktion |
 | --- | --- |

@@ -446,6 +446,34 @@
       };
     }
 
+    /**
+     * Maus für das Spiel übernehmen (Pointer Lock).
+     *
+     * Muss aus einer echten Nutzer-Geste heraus aufgerufen werden – der Klick
+     * auf "SPIELEN" erledigt beides: beitreten und Maus übernehmen. Danach
+     * dreht die Maus unbegrenzt weiter, auch wenn der Zeiger an den Bildrand
+     * stößt, und nichts läuft von selbst nach.
+     *
+     * @returns {Promise<boolean>} true, wenn die Maus übernommen wurde
+     */
+    requestMouseCapture() {
+      const canvas = this.canvas;
+      if (!canvas || this.touchMode || !canvas.requestPointerLock) return Promise.resolve(false);
+      if (document.pointerLockElement === canvas) return Promise.resolve(true);
+      try {
+        const result = canvas.requestPointerLock();
+        if (result && typeof result.then === 'function') {
+          return result.then(
+            () => document.pointerLockElement === canvas,
+            () => false
+          );
+        }
+      } catch {
+        return Promise.resolve(false);
+      }
+      return Promise.resolve(true);
+    }
+
     /** Mauszeiger freigeben (z. B. bei Spielende oder Menü). */
     releasePointer() {
       if (document.exitPointerLock) document.exitPointerLock();

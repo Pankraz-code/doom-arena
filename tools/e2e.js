@@ -179,6 +179,16 @@ async function join(page, name) {
       };
     });
 
+    // Drehen ist unbegrenzt: viele große Bewegungen ergeben mehrere Umdrehungen.
+    results.turnUnlimited = await desktop.evaluate(() => {
+      const input = window.DOOM_ARENA.input;
+      const start = input.yaw;
+      for (let i = 0; i < 40; i++) {
+        window.dispatchEvent(new MouseEvent('mousemove', { movementX: 200, movementY: 0, bubbles: true }));
+      }
+      return input.yaw - start;
+    });
+
     // Maus ruhig halten → die Sicht bleibt stehen (nichts dreht von selbst).
     results.mouseIdle = await desktop.evaluate(async () => {
       const input = window.DOOM_ARENA.input;
@@ -444,8 +454,9 @@ async function join(page, name) {
     results.weaponAfter3?.local !== 2 ||
     results.muzzleFlash !== true ||
     !(Math.abs(results.mouseLook?.delta) > 0.1) ||
-    results.mouseLook?.locked !== false ||
+    results.mouseLook?.locked !== true ||
     !(Math.abs(results.mouseLook?.pitchDelta) > 0.05) ||
+    !(Math.abs(results.turnUnlimited) > Math.PI * 2) ||
     !(results.mouseIdle?.yawDrift < 0.001) ||
     !(results.mouseIdle?.pitchDrift < 0.001) ||
     results.rightClickAim?.down?.aiming !== true ||

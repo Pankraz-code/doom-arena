@@ -1267,10 +1267,10 @@ kbd {
           <h3>Desktop</h3>
           <ul>
             <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> laufen</li>
-            <li><b>Maus</b> bewegen = umsehen (kein Klick nötig)</li>
+            <li><b>Maus</b> bewegen = umsehen (wird beim Start übernommen, unbegrenzt)</li>
             <li><b>Rechtsklick</b> zielen (Zoom, weniger Streuung)</li>
             <li><kbd>←</kbd><kbd>→</kbd> drehen · <kbd>↑</kbd><kbd>↓</kbd> blicken</li>
-            <li><b>Linksklick</b> oder <kbd>Enter</kbd> schießen</li>
+            <li><b>Linksklick</b> oder <kbd>Enter</kbd> schießen · <kbd>Esc</kbd> gibt die Maus frei</li>
             <li><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Waffe wechseln</li>
             <li><kbd>R</kbd> nachladen · <kbd>Shift</kbd> sprinten</li>
           </ul>
@@ -3258,6 +3258,34 @@ kbd {
         fire: this.fire,
         aim: this.aiming,
       };
+    }
+
+    /**
+     * Maus für das Spiel übernehmen (Pointer Lock).
+     *
+     * Muss aus einer echten Nutzer-Geste heraus aufgerufen werden – der Klick
+     * auf "SPIELEN" erledigt beides: beitreten und Maus übernehmen. Danach
+     * dreht die Maus unbegrenzt weiter, auch wenn der Zeiger an den Bildrand
+     * stößt, und nichts läuft von selbst nach.
+     *
+     * @returns {Promise<boolean>} true, wenn die Maus übernommen wurde
+     */
+    requestMouseCapture() {
+      const canvas = this.canvas;
+      if (!canvas || this.touchMode || !canvas.requestPointerLock) return Promise.resolve(false);
+      if (document.pointerLockElement === canvas) return Promise.resolve(true);
+      try {
+        const result = canvas.requestPointerLock();
+        if (result && typeof result.then === 'function') {
+          return result.then(
+            () => document.pointerLockElement === canvas,
+            () => false
+          );
+        }
+      } catch {
+        return Promise.resolve(false);
+      }
+      return Promise.resolve(true);
     }
 
     /** Mauszeiger freigeben (z. B. bei Spielende oder Menü). */
@@ -6170,6 +6198,8 @@ kbd {
   let rejoinPending = false;
   /** Countdown bis der Wiedereinstieg nach dem Tod erlaubt ist. */
   let respawnWaitTimer = null;
+  /** Läuft gerade ein Verbindungsaufbau (Maus schon übernommen)? */
+  let joinPending = false;
 
   function clearRespawnWait() {
     if (respawnWaitTimer) clearInterval(respawnWaitTimer);
@@ -6179,6 +6209,12 @@ kbd {
   function connect() {
     // Während der Wartezeit nach dem Tod (COUNTDOWN im Menü) gesperrt.
     if (rejoinPending && joinBtn.disabled) return;
+
+    // Der Klick auf den Button ist die Nutzer-Geste, die der Browser für die
+    // Mausübernahme verlangt: Danach dreht die Maus unbegrenzt weiter, ohne
+    // dass man erst ins Spielfeld klicken muss.
+    joinPending = true;
+    input.requestMouseCapture();
 
     const name = (nameInput.value || '').trim().slice(0, CONFIG.PLAYER.maxNameLength);
     pendingName = name || 'Spieler';
@@ -6255,6 +6291,7 @@ kbd {
     if (msg.t === 'respawned') {
       clearRespawnWait();
       rejoinPending = false;
+      joinPending = false;
       joinBtn.disabled = false;
       joinBtn.textContent = 'SPIELEN';
       hud.hideError();
@@ -6264,11 +6301,12 @@ kbd {
       game.resume();
       game.onMessage(msg);
       // Maus-Zielen läuft ohne Pointer Lock – kurzer Hinweis genügt.
-      if (!input.touchMode) hud.setStatus('Maus bewegen = umsehen, Klick = feuern', 2600);
+      if (!input.touchMode) hud.setStatus('Maus = umsehen · Klick = feuern · Esc = Maus frei', 2600);
       return;
     }
 
     if (msg.t === 'welcome') {
+      joinPending = false;
       joinBtn.disabled = false;
       hud.hideError();
       hud.hideStatus();
@@ -6283,7 +6321,10 @@ kbd {
     }
 
     if (msg.t === 'error') {
+      joinPending = false;
       joinBtn.disabled = false;
+      // Fehlerfenster bedienbar machen: Maus wieder freigeben.
+      input.releasePointer();
       net.disconnect();
       game.stop();
       const title = msg.code === 'server_full' ? 'Server ist voll' : 'Verbindung abgelehnt';
@@ -6298,6 +6339,7 @@ kbd {
   }
 
   function handleClose(event, wasConnected) {
+    joinPending = false;
     joinBtn.disabled = false;
     input.releasePointer();
     if (!wasConnected) {
@@ -6427,7 +6469,9 @@ kbd {
   // was beim Spielen gesetzt wurde (Zielen, Feuern).
   const menuEl = document.getElementById('menu');
   const idleWatcher = setInterval(() => {
-    if (!menuEl.classList.contains('hidden')) input.releasePointer();
+    if (!joinPending && !menuEl.classList.contains('hidden') && document.pointerLockElement) {
+      input.releasePointer();
+    }
   }, 500);
   window.addEventListener('beforeunload', () => clearInterval(idleWatcher));
 
