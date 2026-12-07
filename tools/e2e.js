@@ -395,6 +395,10 @@ async function join(page, name) {
       running: window.DOOM_ARENA.game.running,
       button: document.getElementById('joinBtn').textContent.trim(),
       buttonDisabled: document.getElementById('joinBtn').disabled,
+      pointerLocked: window.DOOM_ARENA.input.pointerLocked,
+      pointerLockElement: !!document.pointerLockElement,
+      aiming: window.DOOM_ARENA.input.aiming,
+      fireHeld: window.DOOM_ARENA.input.fire,
       status: document.getElementById('menuStatus').textContent.trim(),
       waitSeconds: Math.round(window.DOOM_ARENA.CONFIG.RESPAWN_DELAY_MS / 1000),
       spawnProtectionSeconds: Math.round(window.DOOM_ARENA.CONFIG.SPAWN_PROTECTION_MS / 1000),
@@ -449,6 +453,10 @@ async function join(page, name) {
     results.deathMenu?.running !== false ||
     results.deathMenu?.button !== 'WIEDER EINSTEIGEN' ||
     results.deathMenu?.buttonDisabled !== true ||
+    results.deathMenu?.pointerLocked !== false ||
+    results.deathMenu?.pointerLockElement !== false ||
+    results.deathMenu?.aiming !== false ||
+    results.deathMenu?.fireHeld !== false ||
     results.deathMenu?.waitSeconds !== 15 ||
     results.deathMenu?.spawnProtectionSeconds !== 15 ||
     !/Wiedereinstieg in \d+ s/.test(results.deathMenu?.status || '') ||

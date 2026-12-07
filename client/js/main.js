@@ -44,6 +44,7 @@
     onMessage: handleServerMessage,
     onClose: handleClose,
     onError: (title, text) => {
+      input.releasePointer();
       game.stop();
       hud.showError(title, text, { retry: true, back: true });
     },
@@ -119,6 +120,9 @@
    */
   function handleDeath(killerName) {
     rejoinPending = true;
+    // Wichtig: Pointer Lock lösen, sonst gehen Klicks ins Canvas und das
+    // Namen-Menü (Button) ist nicht bedienbar.
+    input.releasePointer();
     hud.showMenu();
     clearRespawnWait();
 
@@ -157,6 +161,8 @@
       hud.showGame();
       game.resume();
       game.onMessage(msg);
+      // Nach dem Menü ist der Zeiger frei – kurzer Hinweis für Maus-Spieler.
+      if (!input.touchMode) hud.setStatus('Klick ins Bild, um mit der Maus zu zielen', 2600);
       return;
     }
 
@@ -191,6 +197,7 @@
 
   function handleClose(event, wasConnected) {
     joinBtn.disabled = false;
+    input.releasePointer();
     if (!wasConnected) {
       // Verbindungsaufbau ist fehlgeschlagen und der Reconnect-Mechanismus
       // hat aufgegeben (siehe Net.onError).
@@ -221,6 +228,7 @@
   });
 
   document.getElementById('backToMenuBtn').addEventListener('click', () => {
+    input.releasePointer();
     hud.hideError();
     net.disconnect();
     game.stop();
@@ -312,6 +320,16 @@
       }, 300);
     }
   }
+
+  // Sicherheitsnetz: Wird das Menü eingeblendet (Tod, Fehler, Neustart),
+  // darf kein Pointer Lock mehr aktiv sein.
+  const menuEl = document.getElementById('menu');
+  const lockWatcher = setInterval(() => {
+    if (!menuEl.classList.contains('hidden') && document.pointerLockElement) {
+      input.releasePointer();
+    }
+  }, 500);
+  window.addEventListener('beforeunload', () => clearInterval(lockWatcher));
 
   // Verstecktes Debug-Objekt für die Entwicklerkonsole
   window.DOOM_ARENA = { game, net, hud, renderer, input, audio, CONFIG };

@@ -423,6 +423,9 @@
     releasePointer() {
       if (document.exitPointerLock) document.exitPointerLock();
       this.pointerLocked = false;
+      // Nicht "klemmend" weiterzielen oder feuern, wenn das Menü aufgeht.
+      this.aiming = false;
+      this.fire = false;
     }
   }
 
